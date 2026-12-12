@@ -1,0 +1,96 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-primary: #141413;
+  --color-primary-rgb: 20 20 19;
+  --color-accent: #7a5c43;
+  --color-accent-rgb: 122 92 67;
+  --color-surface: #f7f5f0;
+  --color-surface-rgb: 247 245 240;
+  --font-display: 'Cormorant Garamond';
+  --font-body: 'Inter';
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--color-surface);
+    color: var(--color-primary);
+    font-family: var(--font-body), system-ui, -apple-system, sans-serif;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+
+  body {
+    min-height: 100vh;
+    overflow-x: clip;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-editorial {
+    font-family: var(--font-display), Georgia, serif;
+  }
+}
+
+/* Native modal <dialog> scroll containment & backdrop (modern-web-guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+  max-width: 100vw;
+  max-height: 100dvh;
+}
+
+dialog::backdrop {
+  background-color: rgba(20, 20, 19, 0.56);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Editorial form inputs & subtle focus rings */
+@layer components {
+  .editorial-input {
+    @apply w-full bg-white border border-hairline px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/60 transition-colors duration-150 focus:outline-none focus:border-ink disabled:bg-linen disabled:cursor-not-allowed;
+  }
+
+  .editorial-label {
+    @apply block text-[11px] font-medium uppercase tracking-editorial text-muted mb-1.5;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 bg-ink text-canvas px-6 py-3 text-xs font-medium uppercase tracking-editorial transition-colors duration-200 hover:bg-ink/85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-45 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 bg-transparent border border-ink text-ink px-6 py-3 text-xs font-medium uppercase tracking-editorial transition-colors duration-200 hover:bg-ink hover:text-canvas focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-45 disabled:cursor-not-allowed;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 text-ink px-3 py-2 text-xs font-medium uppercase tracking-editorial transition-colors duration-150 hover:bg-linen focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-45 disabled:cursor-not-allowed;
+  }
+}
+
+/* Subtle compositor-only fade-in */
+@keyframes fadeInSoft {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-editorial-in {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: fadeInSoft 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
