@@ -1,6 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import {
+  isMissingSchemaError,
+  isSupabaseConfigured,
+  MISSING_SCHEMA_HELP,
+  supabase,
+} from '@/lib/supabase';
 
 interface AuthContextValue {
   session: Session | null;
@@ -8,6 +13,10 @@ interface AuthContextValue {
   isAdmin: boolean;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
+  createFirstAdmin: (
+    email: string,
+    password: string
+  ) => Promise<{ error: string | null; needsEmailConfirm?: boolean }>;
   signOut: () => Promise<void>;
   refreshAdminRole: () => Promise<boolean>;
 }
@@ -19,25 +28,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const verifyAdminRole = useCallback(async (activeSession: Session | null): Promise<boolean> => {
-    if (!isSupabaseConfigured || !activeSession?.user) {
-      setIsAdmin(false);
-      return false;
-    }
-    try {
-      const { data, error } = await supabase.rpc('is_admin');
-      if (error) {
+  const verifyAdminRole = useCallback(
+    async (activeSession: Session | null): Promise<{ allowed: boolean; schemaMissing?: boolean }> => {
+      if (!isSupabaseConfigured || !activeSession?.user) {
         setIsAdmin(false);
-        return false;
+        return { allowed: false };
       }
-      const allowed = Boolean(data);
-      setIsAdmin(allowed);
-      return allowed;
-    } catch {
-      setIsAdmin(false);
-      return false;
-    }
-  }, []);
+      try {
+        const { data, error } = await supabase.rpc('is_admin');
+        if (error) {
+          setIsAdmin(false);
+          return { allowed: false, schemaMissing: isMissingSchemaError(error) };
+        }
+        const allowed = Boolean(data);
+        setIsAdmin(allowed);
+        return { allowed };
+      } catch {
+        setIsAdmin(false);
+        return { allowed: false };
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -79,8 +91,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { error: error.message };
       }
 
-      const hasAdmin = await verifyAdminRole(data.session);
-      if (!hasAdmin) {
+      const roleCheck = await verifyAdminRole(data.session);
+      if (!roleCheck.allowed) {
+        if (roleCheck.schemaMissing) {
+          await supabase.auth.signOut();
+          return { error: MISSING_SCHEMA_HELP };
+        }
+        // If zero admins exist yet, automatically claim first admin on sign-in!
+        const { data: claimed } = await supabase.rpc('claim_first_admin');
+        if (claimed) {
+          setIsAdmin(true);
+          setSession(data.session);
+          return { error: null };
+        }
         await supabase.auth.signOut();
         return { error: 'This account does not have administrator privileges.' };
       }
@@ -91,6 +114,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [verifyAdminRole]
   );
 
+  const createFirstAdmin = useCallback(
+    async (
+      email: string,
+      password: string
+    ): Promise<{ error: string | null; needsEmailConfirm?: boolean }> => {
+      if (!isSupabaseConfigured) {
+        return { error: 'Supabase environment variables are not configured.' };
+      }
+      const cleanEmail = email.trim().toLowerCase();
+
+      // 1. Try creating account (or sign in if already registered)
+      let activeSession: Session | null = null;
+      const signUpRes = await supabase.auth.signUp({ email: cleanEmail, password });
+      if (signUpRes.error) {
+        if (signUpRes.error.message.toLowerCase().includes('already registered')) {
+          const signInRes = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+          if (signInRes.error) return { error: signInRes.error.message };
+          activeSession = signInRes.data.session;
+        } else {
+          return { error: signUpRes.error.message };
+        }
+      } else {
+        activeSession = signUpRes.data.session;
+        if (!activeSession) {
+          return {
+            error:
+              'Account created! Check your email to confirm (or turn off "Confirm email" in Supabase Auth -> Providers -> Email), then Sign In.',
+            needsEmailConfirm: true,
+          };
+        }
+      }
+
+      // 2. Claim first admin role via locked DB RPC
+      const { error: claimErr } = await supabase.rpc('claim_first_admin');
+      if (claimErr) {
+        if (isMissingSchemaError(claimErr)) {
+          return { error: MISSING_SCHEMA_HELP };
+        }
+        return { error: claimErr.message };
+      }
+
+      setSession(activeSession);
+      setIsAdmin(true);
+      return { error: null };
+    },
+    []
+  );
+
   const signOut = useCallback(async () => {
     if (!isSupabaseConfigured) return;
     await supabase.auth.signOut();
@@ -98,7 +169,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsAdmin(false);
   }, []);
 
-  const refreshAdminRole = useCallback(() => verifyAdminRole(session), [session, verifyAdminRole]);
+  const refreshAdminRole = useCallback(async () => {
+    const res = await verifyAdminRole(session);
+    return res.allowed;
+  }, [session, verifyAdminRole]);
 
   return (
     <AuthContext.Provider
@@ -108,6 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAdmin,
         loading,
         signIn,
+        createFirstAdmin,
         signOut,
         refreshAdminRole,
       }}

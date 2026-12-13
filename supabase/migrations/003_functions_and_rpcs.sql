@@ -856,8 +856,53 @@ BEGIN
 END;
 $$;
 
+-- -----------------------------------------------------------------------------
+-- 9. One-Time First-Admin Self-Setup (Locked Forever Once First Admin Exists)
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.has_any_admin()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.user_roles WHERE role = 'admin'
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.claim_first_admin()
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in first to claim initial administrator access.' USING ERRCODE = '42501';
+  END IF;
+
+  -- Serialize concurrent first-admin claims safely
+  LOCK TABLE public.user_roles IN SHARE ROW EXCLUSIVE MODE;
+
+  IF EXISTS (SELECT 1 FROM public.user_roles WHERE role = 'admin') THEN
+    RAISE EXCEPTION 'An administrator already exists for this store.' USING ERRCODE = '42501';
+  END IF;
+
+  INSERT INTO public.user_roles (user_id, role)
+  VALUES (v_uid, 'admin')
+  ON CONFLICT (user_id, role) DO NOTHING;
+
+  RETURN true;
+END;
+$$;
+
 -- Grant explicit RPC execute privileges
 GRANT EXECUTE ON FUNCTION public.is_admin() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.has_any_admin() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.claim_first_admin() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.calculate_delivery_quote(TEXT, TEXT, TEXT, NUMERIC) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.validate_discount_code(TEXT, NUMERIC) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.create_cod_order(TEXT, JSONB, JSONB, TEXT) TO anon, authenticated;

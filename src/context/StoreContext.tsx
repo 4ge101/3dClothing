@@ -1,12 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { StoreSettings } from '@/types/database';
-import { fetchStoreSettings } from '@/services/storefrontService';
+import { fetchStoreSettingsWithStatus } from '@/services/storefrontService';
 import { isSupabaseConfigured } from '@/lib/supabase';
 
 interface StoreContextValue {
   settings: StoreSettings | null;
   loading: boolean;
   error: string | null;
+  schemaMissing: boolean;
   refreshSettings: () => Promise<void>;
   currencySymbol: string;
 }
@@ -69,15 +70,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<StoreSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [schemaMissing, setSchemaMissing] = useState(false);
 
   const refreshSettings = useCallback(async () => {
     if (!isSupabaseConfigured) {
+      setSchemaMissing(false);
       setLoading(false);
       return;
     }
     try {
       setError(null);
-      const data = await fetchStoreSettings();
+      const { settings: data, schemaMissing: missing } = await fetchStoreSettingsWithStatus();
+      setSchemaMissing(missing);
       setSettings(data);
       applyThemeFromSettings(data);
     } catch (err) {
@@ -95,7 +99,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <StoreContext.Provider
-      value={{ settings, loading, error, refreshSettings, currencySymbol }}
+      value={{ settings, loading, error, schemaMissing, refreshSettings, currencySymbol }}
     >
       {children}
     </StoreContext.Provider>

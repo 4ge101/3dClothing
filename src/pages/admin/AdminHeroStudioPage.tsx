@@ -89,6 +89,8 @@ export function AdminHeroStudioPage() {
   const [promptNotes, setPromptNotes] = useState('');
   const [placementZone, setPlacementZone] = useState<HeroPlacementZone>('entrance_centerpiece');
   const [enablePbr, setEnablePbr] = useState(true);
+  const [removeBackground, setRemoveBackground] = useState(true);
+  const [subjectMode, setSubjectMode] = useState<'full_body' | 'garment_only'>('full_body');
   const [textureQuality, setTextureQuality] = useState<'detailed' | 'standard'>('detailed');
   const [topology, setTopology] = useState<'triangle' | 'quad'>('triangle');
   const [targetPolycount, setTargetPolycount] = useState(35000);
@@ -296,6 +298,8 @@ export function AdminHeroStudioPage() {
           model_version: provider === 'tripo' ? 'v2.5-20250123' : undefined,
           ai_model: provider === 'meshy' ? 'meshy-5' : undefined,
           enable_pbr: enablePbr,
+          remove_background: removeBackground,
+          subject_mode: subjectMode,
           texture_quality: textureQuality,
           topology,
           target_polycount: targetPolycount,
@@ -723,45 +727,70 @@ export function AdminHeroStudioPage() {
               </div>
             </div>
           ) : (
-            /* AI Generation Parameters */
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <div>
-                <label className="editorial-label">Texture Quality</label>
-                <select
-                  value={textureQuality}
-                  onChange={(e) => setTextureQuality(e.target.value as 'detailed' | 'standard')}
-                  className="editorial-input"
-                >
-                  <option value="detailed">Detailed PBR (Recommended)</option>
-                  <option value="standard">Standard (Faster)</option>
-                </select>
-              </div>
-              <div>
-                <label className="editorial-label">Target Polycount</label>
-                <select
-                  value={targetPolycount}
-                  onChange={(e) => setTargetPolycount(Number(e.target.value))}
-                  className="editorial-input"
-                >
-                  <option value={20000}>20,000 (Mobile Optimized)</option>
-                  <option value={35000}>35,000 (Balanced Studio)</option>
-                  <option value={60000}>60,000 (High Detail)</option>
-                </select>
-              </div>
-              {provider === 'meshy' && (
+            /* AI Generation Parameters & Subject Preparation */
+            <div className="space-y-3 pt-1">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="editorial-label">Mesh Topology</label>
+                  <label className="editorial-label">Subject Preparation</label>
                   <select
-                    value={topology}
-                    onChange={(e) => setTopology(e.target.value as 'triangle' | 'quad')}
+                    value={subjectMode}
+                    onChange={(e) => setSubjectMode(e.target.value as 'full_body' | 'garment_only')}
                     className="editorial-input"
                   >
-                    <option value="triangle">Triangle Mesh</option>
-                    <option value="quad">Quad Mesh</option>
+                    <option value="full_body">Full-Body Fashion Look</option>
+                    <option value="garment_only">Garment-Focused Silhouette</option>
                   </select>
                 </div>
-              )}
-              <div className="flex items-end pb-2">
+                <div>
+                  <label className="editorial-label">Texture Quality</label>
+                  <select
+                    value={textureQuality}
+                    onChange={(e) => setTextureQuality(e.target.value as 'detailed' | 'standard')}
+                    className="editorial-input"
+                  >
+                    <option value="detailed">Detailed PBR (Recommended)</option>
+                    <option value="standard">Standard (Faster)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="editorial-label">Target Polycount</label>
+                  <select
+                    value={targetPolycount}
+                    onChange={(e) => setTargetPolycount(Number(e.target.value))}
+                    className="editorial-input"
+                  >
+                    <option value={20000}>20,000 (Mobile Optimized)</option>
+                    <option value={35000}>35,000 (Balanced Studio)</option>
+                    <option value={60000}>60,000 (High Detail)</option>
+                  </select>
+                </div>
+                {provider === 'meshy' ? (
+                  <div>
+                    <label className="editorial-label">Mesh Topology</label>
+                    <select
+                      value={topology}
+                      onChange={(e) => setTopology(e.target.value as 'triangle' | 'quad')}
+                      className="editorial-input"
+                    >
+                      <option value="triangle">Triangle Mesh</option>
+                      <option value="quad">Quad Mesh</option>
+                    </select>
+                  </div>
+                ) : (
+                  <div className="flex items-end pb-2">
+                    <label className="inline-flex items-center gap-2 text-xs text-ink cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={removeBackground}
+                        onChange={(e) => setRemoveBackground(e.target.checked)}
+                        className="accent-ink"
+                      />
+                      <span>Auto Background Removal</span>
+                    </label>
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-4">
                 <label className="inline-flex items-center gap-2 text-xs text-ink cursor-pointer">
                   <input
                     type="checkbox"
@@ -771,6 +800,17 @@ export function AdminHeroStudioPage() {
                   />
                   <span>Generate PBR Maps (Roughness/Metallic)</span>
                 </label>
+                {provider === 'meshy' && (
+                  <label className="inline-flex items-center gap-2 text-xs text-ink cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={removeBackground}
+                      onChange={(e) => setRemoveBackground(e.target.checked)}
+                      className="accent-ink"
+                    />
+                    <span>Auto Background Removal</span>
+                  </label>
+                )}
               </div>
             </div>
           )}

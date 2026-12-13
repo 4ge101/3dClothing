@@ -171,6 +171,155 @@ def make_walnut_textures(size: int = 256, seed: int = 31) -> Dict[str, bytes]:
     }
 
 
+def make_leather_textures(
+    base_rgb: Tuple[int, int, int] = (34, 29, 27),
+    size: int = 256,
+    seed: int = 53,
+) -> Dict[str, bytes]:
+    """Supple Italian full-grain calfskin leather with fine micro-grain and refined satin sheen."""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
+    u = x / size
+    v = y / size
+    pebble = (
+        0.5
+        + 0.11 * np.sin(2.0 * math.pi * (u * 58.0 + 0.25 * np.sin(2.0 * math.pi * v * 19.0)))
+        * np.cos(2.0 * math.pi * (v * 54.0 + 0.22 * np.cos(2.0 * math.pi * u * 23.0)))
+        + 0.06 * np.sin(2.0 * math.pi * (u * 92.0 - v * 84.0))
+        + rng.normal(0.0, 0.045, (size, size)).astype(np.float32)
+    )
+    pebble = np.clip(pebble, 0.0, 1.0)
+    albedo = np.zeros((size, size, 3), dtype=np.float32)
+    for c in range(3):
+        albedo[:, :, c] = base_rgb[c] * (0.91 + 0.18 * pebble)
+    normal = _height_to_normal(pebble, strength=0.85)
+    rough = np.clip(0.52 - 0.10 * pebble, 0.36, 0.62) * 255.0
+    mr = np.stack([np.zeros_like(rough), rough, np.zeros_like(rough)], axis=-1)
+    return {
+        "baseColor": _jpg_bytes(albedo),
+        "normal": _jpg_bytes(normal),
+        "metallicRoughness": _jpg_bytes(mr),
+    }
+
+
+def make_denim_textures(
+    base_rgb: Tuple[int, int, int] = (41, 56, 82),
+    size: int = 256,
+    seed: int = 67,
+) -> Dict[str, bytes]:
+    """Raw indigo selvedge 3x1 diagonal twill denim with white weft slub variation."""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
+    u = x / size
+    v = y / size
+    twill = 0.5 + 0.32 * np.sin(2.0 * math.pi * (u * 44.0 + v * 44.0))
+    warp_slub = 0.14 * np.sin(2.0 * math.pi * u * 19.0 + 0.4 * np.sin(2.0 * math.pi * v * 5.0))
+    weft_fleck = rng.normal(0.0, 0.09, (size, size)).astype(np.float32)
+    height = np.clip(twill + warp_slub + weft_fleck, 0.0, 1.0)
+    albedo = np.zeros((size, size, 3), dtype=np.float32)
+    weft_white = np.clip((height - 0.62) * 1.4, 0.0, 0.35)
+    for c in range(3):
+        albedo[:, :, c] = base_rgb[c] * (0.84 + 0.28 * height) + weft_white * (225.0 - base_rgb[c])
+    normal = _height_to_normal(height, strength=2.1)
+    rough = np.clip(0.92 - 0.07 * height, 0.80, 0.98) * 255.0
+    mr = np.stack([np.zeros_like(rough), rough, np.zeros_like(rough)], axis=-1)
+    return {
+        "baseColor": _jpg_bytes(albedo),
+        "normal": _jpg_bytes(normal),
+        "metallicRoughness": _jpg_bytes(mr),
+    }
+
+
+def make_silk_textures(
+    base_rgb: Tuple[int, int, int] = (232, 220, 202),
+    size: int = 256,
+    seed: int = 79,
+) -> Dict[str, bytes]:
+    """Bias-cut liquid charmeuse silk with luminous directional micro-sheen."""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
+    u = x / size
+    v = y / size
+    sheen = (
+        0.5
+        + 0.16 * np.sin(2.0 * math.pi * (u * 60.0))
+        + 0.08 * np.sin(2.0 * math.pi * (v * 14.0 + 0.3 * np.sin(2.0 * math.pi * u * 3.0)))
+        + rng.normal(0.0, 0.025, (size, size)).astype(np.float32)
+    )
+    sheen = np.clip(sheen, 0.0, 1.0)
+    albedo = np.zeros((size, size, 3), dtype=np.float32)
+    for c in range(3):
+        albedo[:, :, c] = base_rgb[c] * (0.94 + 0.12 * sheen)
+    normal = _height_to_normal(sheen, strength=0.75)
+    rough = np.clip(0.32 - 0.09 * sheen, 0.18, 0.42) * 255.0
+    mr = np.stack([np.zeros_like(rough), rough, np.zeros_like(rough)], axis=-1)
+    return {
+        "baseColor": _jpg_bytes(albedo),
+        "normal": _jpg_bytes(normal),
+        "metallicRoughness": _jpg_bytes(mr),
+    }
+
+
+def make_skin_textures(
+    base_rgb: Tuple[int, int, int] = (205, 165, 138),
+    size: int = 256,
+    seed: int = 89,
+) -> Dict[str, bytes]:
+    """Natural human skin micro-texture with warm tonal subtlety and soft satin roughness."""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
+    u = x / size
+    v = y / size
+    mottle = (
+        0.5
+        + 0.06 * np.sin(2.0 * math.pi * u * 5.0) * np.cos(2.0 * math.pi * v * 4.0)
+        + rng.normal(0.0, 0.032, (size, size)).astype(np.float32)
+    )
+    mottle = np.clip(mottle, 0.0, 1.0)
+    albedo = np.zeros((size, size, 3), dtype=np.float32)
+    albedo[:, :, 0] = base_rgb[0] * (0.96 + 0.09 * mottle)
+    albedo[:, :, 1] = base_rgb[1] * (0.94 + 0.10 * mottle)
+    albedo[:, :, 2] = base_rgb[2] * (0.93 + 0.10 * mottle)
+    normal = _height_to_normal(mottle, strength=0.55)
+    rough = np.clip(0.62 - 0.08 * mottle, 0.48, 0.72) * 255.0
+    mr = np.stack([np.zeros_like(rough), rough, np.zeros_like(rough)], axis=-1)
+    return {
+        "baseColor": _jpg_bytes(albedo),
+        "normal": _jpg_bytes(normal),
+        "metallicRoughness": _jpg_bytes(mr),
+    }
+
+
+def make_hair_textures(
+    base_rgb: Tuple[int, int, int] = (40, 29, 23),
+    size: int = 256,
+    seed: int = 101,
+) -> Dict[str, bytes]:
+    """Longitudinal anisotropic hair strands with realistic satin highlight."""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
+    u = x / size
+    v = y / size
+    strands = (
+        0.5
+        + 0.30 * np.sin(2.0 * math.pi * (u * 52.0 + 0.15 * np.sin(2.0 * math.pi * v * 3.0)))
+        + 0.14 * np.sin(2.0 * math.pi * u * 96.0)
+        + rng.normal(0.0, 0.05, (size, size)).astype(np.float32)
+    )
+    strands = np.clip(strands, 0.0, 1.0)
+    albedo = np.zeros((size, size, 3), dtype=np.float32)
+    for c in range(3):
+        albedo[:, :, c] = base_rgb[c] * (0.78 + 0.45 * strands)
+    normal = _height_to_normal(strands, strength=2.2)
+    rough = np.clip(0.46 - 0.14 * strands, 0.28, 0.62) * 255.0
+    mr = np.stack([np.zeros_like(rough), rough, np.zeros_like(rough)], axis=-1)
+    return {
+        "baseColor": _jpg_bytes(albedo),
+        "normal": _jpg_bytes(normal),
+        "metallicRoughness": _jpg_bytes(mr),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Mesh Primitives & Parametric Sculpting Helpers (Smooth Normals + UVs)
 # ---------------------------------------------------------------------------
@@ -1636,6 +1785,529 @@ def export_glb(filepath: str, parts: List[MeshPart], materials_spec: Dict[str, d
     print(f"Generated {os.path.basename(filepath)} ({size_kb:.1f} KB, {len(primitives)} material groups)")
 
 
+# ---------------------------------------------------------------------------
+# REALISTIC ANATOMICAL HUMAN FASHION MODEL BUILDERS (Campaign & Fashion Show)
+# ---------------------------------------------------------------------------
+
+def build_realistic_human_head(
+    neck_base_y: float,
+    skin_mat: str,
+    hair_mat: str,
+    hairstyle: str = "chignon",
+    head_rot: Tuple[float, float, float] = (-0.04, 0.12, 0.02),
+) -> List[MeshPart]:
+    """
+    Anatomically sculpted human fashion model neck, collarbone transition, facial planes
+    (brow ridge, nose bridge, cheekbones, lips, chin, ears), and layered couture hairstyle.
+    """
+    parts: List[MeshPart] = []
+
+    # Natural anatomical human neck + trapezius collarbone base (realistic ~9.5cm neck)
+    neck_pts = [
+        (0.095, neck_base_y - 0.03),
+        (0.064, neck_base_y + 0.005),
+        (0.050, neck_base_y + 0.038),
+        (0.048, neck_base_y + 0.076),
+        (0.052, neck_base_y + 0.102),
+        (0.042, neck_base_y + 0.118),
+    ]
+    parts.append(make_lathe(neck_pts, skin_mat, segments=44, rx_scale=0.98, rz_scale=1.02))
+
+    # High-resolution sculpted head mesh with realistic human proportions (+Z is forward face)
+    ny, nx = 54, 68
+    u = np.linspace(0.0, math.pi, ny)
+    t = np.linspace(0.0, 2.0 * math.pi, nx)
+    U, T = np.meshgrid(u, t, indexing="ij")
+    sin_u = np.sin(U)
+    cos_u = np.cos(U)
+
+    # Angular distance from front centerline (T = pi/2 is +Z face)
+    ang_front = ((T - math.pi * 0.5 + math.pi) % (2.0 * math.pi)) - math.pi
+
+    # Realistic human cranium + tapered jawline & chin
+    jaw_taper = np.where(cos_u < 0.0, 1.0 + 0.30 * cos_u + 0.07 * (cos_u ** 2), 1.0 + 0.09 * cos_u)
+    rx = 0.079 * sin_u * jaw_taper
+    rz = 0.093 * sin_u * (1.0 + 0.06 * np.cos(2.0 * ang_front))
+    ry = 0.106 * cos_u
+
+    # Facial feature sculpting on +Z surface
+    front_gate = np.exp(-(ang_front / 0.95) ** 2)
+    # Brow ridge
+    brow = 0.0075 * np.exp(-((cos_u - 0.18) / 0.11) ** 2) * np.exp(-(ang_front / 0.52) ** 2)
+    # Eye sockets (subtle anatomical orbital recession)
+    eye_l = -0.009 * np.exp(-((cos_u - 0.05) / 0.085) ** 2) * np.exp(-((ang_front - 0.28) / 0.14) ** 2)
+    eye_r = -0.009 * np.exp(-((cos_u - 0.05) / 0.085) ** 2) * np.exp(-((ang_front + 0.28) / 0.14) ** 2)
+    # Nose bridge & tip
+    nose = (
+        0.0175
+        * np.exp(-((cos_u + 0.08) / 0.15) ** 2)
+        * np.exp(-(ang_front / 0.105) ** 2)
+        * (0.65 + 0.55 * np.clip((-cos_u + 0.15) / 0.35, 0.0, 1.0))
+    )
+    # Sculpted cheekbones
+    cheek_l = 0.007 * np.exp(-((cos_u + 0.10) / 0.14) ** 2) * np.exp(-((ang_front - 0.44) / 0.20) ** 2)
+    cheek_r = 0.007 * np.exp(-((cos_u + 0.10) / 0.14) ** 2) * np.exp(-((ang_front + 0.44) / 0.20) ** 2)
+    # Upper & lower lips
+    lips = (
+        0.009
+        * np.exp(-((cos_u + 0.34) / 0.065) ** 2)
+        * np.exp(-(ang_front / 0.22) ** 2)
+        - 0.003 * np.exp(-((cos_u + 0.345) / 0.018) ** 2) * np.exp(-(ang_front / 0.20) ** 2)
+    )
+    # Chin projection
+    chin = 0.009 * np.exp(-((cos_u + 0.62) / 0.14) ** 2) * np.exp(-(ang_front / 0.22) ** 2)
+
+    radial_sculpt = (brow + eye_l + eye_r + nose + cheek_l + cheek_r + lips + chin) * front_gate
+
+    X = (rx + radial_sculpt * 0.25) * np.cos(T)
+    Y = ry
+    Z = (rz + radial_sculpt) * np.sin(T) + 0.006 * sin_u
+
+    head_parts: List[MeshPart] = [make_grid_surface(X, Y, Z, skin_mat, u_repeat=1.5, v_repeat=1.5)]
+
+    # Sculpted ears on left/right sides
+    for side in (-1.0, 1.0):
+        ear_prof = [(0.001, -0.026), (0.012, -0.022), (0.016, 0.0), (0.015, 0.022), (0.001, 0.028)]
+        ear = make_lathe(ear_prof, skin_mat, segments=16, rx_scale=0.45, rz_scale=1.0)
+        head_parts.append(transform_mesh(ear, translate=(side * 0.073, -0.008, -0.006), rotate_xyz=(0.0, 0.0, side * -0.15)))
+
+    # Layered couture hairstyle shell (full natural crown & temple framing)
+    if hairstyle == "chignon":
+        hy, hx = 38, 56
+        hu = np.linspace(0.0, math.pi * 0.78, hy)
+        ht = np.linspace(0.0, 2.0 * math.pi, hx)
+        HU, HT = np.meshgrid(hu, ht, indexing="ij")
+        h_ang = ((HT - math.pi * 0.5 + math.pi) % (2.0 * math.pi)) - math.pi
+        forehead_cut = np.where((np.abs(h_ang) < 0.78) & (HU > 0.78), 0.78, HU)
+        sin_h = np.sin(forehead_cut)
+        cos_h = np.cos(forehead_cut)
+        strands_wave = 0.0025 * np.sin(18.0 * HT)
+        HX = (0.088 + strands_wave) * sin_h * np.cos(HT)
+        HY = 0.116 * cos_h + 0.006
+        HZ = (0.102 + strands_wave) * sin_h * np.sin(HT) - 0.006
+        head_parts.append(make_grid_surface(HX, HY, HZ, hair_mat, u_repeat=3.0, v_repeat=2.0))
+        bun_prof = [(0.001, -0.040), (0.048, -0.030), (0.060, 0.0), (0.048, 0.032), (0.001, 0.042)]
+        bun = make_lathe(bun_prof, hair_mat, segments=32, rx_scale=1.10, rz_scale=0.88)
+        head_parts.append(transform_mesh(bun, translate=(0.0, 0.012, -0.106)))
+    elif hairstyle == "editorial_bob":
+        hy, hx = 44, 58
+        hu = np.linspace(0.0, math.pi * 0.92, hy)
+        ht = np.linspace(0.0, 2.0 * math.pi, hx)
+        HU, HT = np.meshgrid(hu, ht, indexing="ij")
+        h_ang = ((HT - math.pi * 0.5 + math.pi) % (2.0 * math.pi)) - math.pi
+        face_open = np.exp(-(h_ang / 0.56) ** 2) * np.clip((HU - 0.68) / 0.35, 0.0, 1.0)
+        rad_expand = 1.0 + 0.22 * np.clip((HU - 0.85) / 1.4, 0.0, 1.0)
+        wave = 0.004 * np.sin(14.0 * HT + 1.8 * HU)
+        HX = (0.092 * rad_expand + wave) * np.sin(HU) * np.cos(HT)
+        HY = 0.118 * np.cos(HU) - 0.048 * np.clip((HU - 1.25) / 1.5, 0.0, 1.0)
+        HZ = (0.104 * rad_expand + wave) * np.sin(HU) * np.sin(HT) - 0.012 - 0.055 * face_open
+        head_parts.append(make_grid_surface(HX, HY, HZ, hair_mat, u_repeat=3.0, v_repeat=2.0))
+    else:
+        hy, hx = 36, 52
+        hu = np.linspace(0.0, math.pi * 0.68, hy)
+        ht = np.linspace(0.0, 2.0 * math.pi, hx)
+        HU, HT = np.meshgrid(hu, ht, indexing="ij")
+        h_ang = ((HT - math.pi * 0.5 + math.pi) % (2.0 * math.pi)) - math.pi
+        vol_top = 0.018 * np.exp(-(HU / 0.90) ** 2) * (1.0 + 0.25 * np.cos(h_ang))
+        ridge = 0.004 * np.sin(16.0 * HT + 2.0 * HU)
+        HX = (0.088 + vol_top * 0.5 + ridge) * np.sin(HU) * np.cos(HT)
+        HY = (0.114 + vol_top) * np.cos(HU) + 0.008
+        HZ = (0.102 + vol_top * 0.6 + ridge) * np.sin(HU) * np.sin(HT) - 0.004
+        head_parts.append(make_grid_surface(HX, HY, HZ, hair_mat, u_repeat=3.0, v_repeat=2.0))
+
+    for hp in head_parts:
+        parts.append(
+            transform_mesh(hp, translate=(0.0, neck_base_y + 0.168, 0.008), rotate_xyz=head_rot)
+        )
+    return parts
+
+
+def build_posed_arm_and_hand(
+    points: np.ndarray,
+    radii: np.ndarray,
+    arm_mat: str,
+    skin_mat: str,
+    sleeve_ratio: float = 0.92,
+) -> List[MeshPart]:
+    """
+    Builds a naturally curved posed arm with a sculpted rounded deltoid/shoulder cap
+    blending seamlessly into the torso (zero square shoulder gaps), transitioning cleanly
+    into bare wrist, sculpted palm, thumb, and tapered fingers.
+    """
+    parts: List[MeshPart] = []
+    pts = np.asarray(points, dtype=np.float64)
+    rads = np.asarray(radii, dtype=np.float64)
+
+    # Sculpted rounded deltoid / shoulder cap sealing the shoulder seam cleanly
+    cap_mat = arm_mat if sleeve_ratio > 0.05 else skin_mat
+    cap_r = float(rads[0]) * 1.04
+    cap_u = np.linspace(0.0, math.pi, 18)
+    cap_prof = [(max(0.001, cap_r * math.sin(a)), cap_r * math.cos(a)) for a in cap_u]
+    shoulder_cap = make_lathe(cap_prof, cap_mat, segments=26, rx_scale=1.08, rz_scale=0.96)
+    parts.append(transform_mesh(shoulder_cap, translate=(float(pts[0][0]), float(pts[0][1]), float(pts[0][2]))))
+
+    # Smooth spline interpolation along the arm so elbows & sleeves curve naturally
+    t_in = np.linspace(0.0, 1.0, len(pts))
+    t_out = np.linspace(0.0, 1.0, 24)
+    smooth_pts = np.stack([np.interp(t_out, t_in, pts[:, c]) for c in range(3)], axis=-1)
+    # Apply gentle Gaussian-like smoothing on interior control points for organic elbow bend
+    for _ in range(3):
+        smooth_pts[1:-1] = 0.25 * smooth_pts[:-2] + 0.5 * smooth_pts[1:-1] + 0.25 * smooth_pts[2:]
+    smooth_rads = np.interp(t_out, t_in, rads)
+
+    split_idx = max(2, min(len(smooth_pts) - 2, int(len(smooth_pts) * sleeve_ratio)))
+
+    if sleeve_ratio > 0.05:
+        parts.append(
+            make_tube_along_curve(
+                smooth_pts[: split_idx + 1],
+                float(smooth_rads[0]),
+                arm_mat,
+                radial_segments=26,
+                radius_profile=smooth_rads[: split_idx + 1],
+            )
+        )
+        parts.append(
+            make_tube_along_curve(
+                smooth_pts[split_idx:],
+                float(smooth_rads[split_idx]),
+                skin_mat,
+                radial_segments=22,
+                radius_profile=smooth_rads[split_idx:] * 0.78,
+            )
+        )
+    else:
+        parts.append(
+            make_tube_along_curve(
+                smooth_pts, float(smooth_rads[0]), skin_mat, radial_segments=26, radius_profile=smooth_rads
+            )
+        )
+
+    # Sculpted palm & poised fingers extending smoothly along wrist tangent
+    wrist = pts[-1]
+    tangent = pts[-1] - pts[-2]
+    tangent = tangent / (np.linalg.norm(tangent) + 1e-8)
+    side_vec = np.cross(tangent, np.array([0.0, 0.0, 1.0]))
+    if np.linalg.norm(side_vec) < 0.2:
+        side_vec = np.cross(tangent, np.array([1.0, 0.0, 0.0]))
+    side_vec /= np.linalg.norm(side_vec) + 1e-8
+    normal_vec = np.cross(side_vec, tangent)
+
+    palm_pts = np.array([wrist, wrist + tangent * 0.045, wrist + tangent * 0.088])
+    parts.append(
+        make_tube_along_curve(
+            palm_pts, 0.028, skin_mat, radial_segments=16, radius_profile=np.array([0.024, 0.030, 0.024])
+        )
+    )
+
+    # 4 natural slightly curved fingers + opposable thumb
+    for fi, offset in enumerate([-0.022, -0.007, 0.008, 0.022]):
+        flen = [0.068, 0.078, 0.074, 0.058][fi]
+        f0 = wrist + tangent * 0.082 + side_vec * offset
+        f1 = f0 + tangent * (flen * 0.55) + normal_vec * 0.008
+        f2 = f0 + tangent * flen + normal_vec * 0.022
+        parts.append(
+            make_tube_along_curve(
+                np.array([f0, f1, f2]), 0.0068, skin_mat, radial_segments=10, radius_profile=np.array([0.0072, 0.0064, 0.0045])
+            )
+        )
+
+    t0 = wrist + tangent * 0.032 - side_vec * 0.025 + normal_vec * 0.010
+    t1 = t0 + tangent * 0.032 - side_vec * 0.018 + normal_vec * 0.016
+    t2 = t1 + tangent * 0.028 + normal_vec * 0.010
+    parts.append(
+        make_tube_along_curve(
+            np.array([t0, t1, t2]), 0.0078, skin_mat, radial_segments=10, radius_profile=np.array([0.0085, 0.0075, 0.0055])
+        )
+    )
+    return parts
+
+
+def build_fashion_model_runway_leather() -> Tuple[List[MeshPart], Dict[str, dict]]:
+    """
+    1.82m Editorial Fashion Model in poised contrapposto campaign stance:
+    Full-grain obsidian calfskin belted trench coat with wide structured lapels,
+    brass hardware & pockets over crisp cotton poplin shirt, slim wool trousers & boots.
+    """
+    parts: List[MeshPart] = []
+
+    # Low sculpted bronze anchor baseplate (0..0.032)
+    parts.append(make_lathe([(0.001, 0), (0.23, 0), (0.23, 0.024), (0.21, 0.034), (0.001, 0.034)], "brass", segments=48))
+
+    # Contrapposto legs + sculpted leather boots + slim wool trousers (y = 0.034 .. 0.94)
+    for side, z_off, x_shift in [(-0.082, 0.035, -0.012), (0.076, -0.028, 0.014)]:
+        boot_pts = np.array([
+            [side, 0.034, z_off + 0.032],
+            [side, 0.11, z_off + 0.008],
+            [side + x_shift * 0.3, 0.28, z_off],
+            [side + x_shift * 0.6, 0.42, z_off],
+        ])
+        parts.append(
+            make_tube_along_curve(boot_pts, 0.044, "boot_leather", radial_segments=26, radius_profile=np.array([0.048, 0.038, 0.045, 0.052]))
+        )
+        # Sculpted shoe toebox
+        toe = make_beveled_slab(0.078, 0.046, 0.16, 0.020, "boot_leather", corner_segs=6)
+        parts.append(transform_mesh(toe, translate=(side, 0.034, z_off + 0.058)))
+
+        trouser_pts = np.array([
+            [side + x_shift * 0.5, 0.36, z_off],
+            [side + x_shift * 0.8, 0.58, z_off * 0.6],
+            [side * 0.92, 0.88, z_off * 0.2],
+        ])
+        parts.append(
+            make_tube_along_curve(trouser_pts, 0.068, "charcoal_wool", radial_segments=28, radius_profile=np.array([0.058, 0.068, 0.082]))
+        )
+
+    # Inner crisp white cotton poplin shirt chest V visible beneath leather lapels
+    shirt_prof = [(0.060, 1.46), (0.118, 1.38), (0.140, 1.24), (0.116, 1.04)]
+    parts.append(make_lathe(shirt_prof, "cotton_poplin", segments=36, rx_scale=1.0, rz_scale=0.72))
+
+    # Full-grain calfskin belted leather trench coat (y = 0.44 .. 1.47)
+    ny, nx = 68, 88
+    v = np.linspace(0.0, 1.0, ny)
+    theta = np.linspace(0.0, 2.0 * math.pi, nx)
+    V, T = np.meshgrid(v, theta, indexing="ij")
+    Y = 0.44 + V * 1.03
+
+    rx_c = _interp_profile(v, [
+        (0.00, 0.255), (0.28, 0.212), (0.48, 0.175), (0.60, 0.136),
+        (0.78, 0.184), (0.91, 0.212), (0.97, 0.142), (1.00, 0.070),
+    ])[:, None]
+    rz_c = _interp_profile(v, [
+        (0.00, 0.195), (0.28, 0.160), (0.48, 0.132), (0.60, 0.104),
+        (0.78, 0.134), (0.91, 0.114), (0.97, 0.088), (1.00, 0.066),
+    ])[:, None]
+
+    # Heavy supple leather creases below belt & subtle contrapposto hip shift
+    hip_shift = 0.020 * np.exp(-((V - 0.45) / 0.22) ** 2)
+    fold_env = np.clip((0.58 - V) / 0.58, 0.0, 1.0) ** 1.15
+    folds = (0.015 * np.sin(6.0 * T + 0.5 * V) + 0.008 * np.cos(10.0 * T - 0.7 * V)) * fold_env
+    front_angle = np.abs(((T - math.pi * 0.5 + math.pi) % (2.0 * math.pi)) - math.pi)
+    front_placket = -0.014 * np.exp(-(front_angle / 0.11) ** 2) * np.clip((V - 0.55) / 0.45, 0.0, 1.0)
+    X = (rx_c + folds) * np.cos(T) + hip_shift
+    Z = (rz_c + folds * 0.8 + front_placket) * np.sin(T)
+    Y = Y - 0.022 * (np.cos(T) ** 2) * np.clip((V - 0.87) / 0.13, 0.0, 1.0)
+    parts.append(make_grid_surface(X, Y, Z, "calfskin_leather", u_repeat=3.0, v_repeat=3.0))
+
+    # Wide tailored leather lapels & standing collar
+    for side in (-1.0, 1.0):
+        lu = np.linspace(0.0, 1.0, 24)
+        lw = np.linspace(0.0, 1.0, 8)
+        LU, LW = np.meshgrid(lu, lw, indexing="ij")
+        ang = math.pi * (0.5 - side * (0.90 - 0.78 * LU))
+        rb = 0.075 + 0.070 * np.sin(LU * math.pi * 0.85)
+        w = (0.044 + 0.032 * np.sin(LU * math.pi)) * LW
+        lx = (rb + w * 0.7) * np.cos(ang) + side * 0.012 * LU
+        lz = (rb * 0.74 + w * 0.55) * np.sin(ang) + 0.038 * LU + 0.016 * LW
+        ly = 1.47 - 0.34 * (LU ** 1.25) + 0.016 * np.sin(LW * math.pi)
+        parts.append(make_grid_surface(lx, ly, lz, "calfskin_leather", u_repeat=1.5, v_repeat=1.5))
+
+    # Sculpted leather waist belt + brass buckle + double-breasted buttons + patch pockets
+    belt_prof = [(0.142, 1.035), (0.148, 1.045), (0.148, 1.088), (0.142, 1.098)]
+    parts.append(make_lathe(belt_prof, "calfskin_leather", segments=56, rx_scale=1.0, rz_scale=0.77))
+    buckle = make_beveled_slab(0.056, 0.058, 0.018, 0.005, "brass", corner_segs=5)
+    parts.append(transform_mesh(buckle, translate=(0.015, 1.066, 0.118)))
+    for by in (1.14, 1.24, 1.33):
+        for bx in (-0.048, 0.048):
+            btn = make_lathe([(0.001, 0), (0.011, 0), (0.011, 0.007), (0.001, 0.008)], "brass", segments=16)
+            parts.append(transform_mesh(btn, translate=(bx, by, 0.132), rotate_xyz=(math.pi * 0.5, 0.0, 0.0)))
+    for px in (-0.115, 0.125):
+        pocket = make_beveled_slab(0.092, 0.026, 0.018, 0.004, "calfskin_leather", corner_segs=4)
+        parts.append(transform_mesh(pocket, translate=(px, 0.90, 0.138), rotate_xyz=(0.0, px * 2.2, 0.0)))
+
+    # Left arm relaxed with hand near pocket; Right arm editorial bent elbow pose (nested inside shoulder socket)
+    left_arm = np.array([
+        [-0.175, 1.39, -0.005], [-0.218, 1.24, 0.008], [-0.228, 1.07, 0.036], [-0.198, 0.90, 0.088],
+    ])
+    parts.extend(build_posed_arm_and_hand(left_arm, np.array([0.058, 0.050, 0.044, 0.038]), "calfskin_leather", "human_skin", 0.88))
+
+    right_arm = np.array([
+        [0.175, 1.39, -0.005], [0.232, 1.24, -0.012], [0.252, 1.11, 0.025], [0.168, 1.05, 0.118],
+    ])
+    parts.extend(build_posed_arm_and_hand(right_arm, np.array([0.058, 0.050, 0.044, 0.038]), "calfskin_leather", "human_skin", 0.86))
+
+    # Realistic sculpted human head & swept-back hair
+    parts.extend(build_realistic_human_head(1.46, "human_skin", "hair_raven", hairstyle="swept", head_rot=(-0.03, 0.14, 0.02)))
+
+    materials = {
+        "calfskin_leather": {"textures": make_leather_textures((34, 29, 27), seed=53), "metallic": 0.04, "roughness": 0.42},
+        "boot_leather": {"textures": make_leather_textures((24, 21, 20), seed=57), "metallic": 0.05, "roughness": 0.34},
+        "charcoal_wool": {"textures": make_woven_fabric_textures((46, 44, 43), 42, 0.88, seed=61), "metallic": 0.0, "roughness": 0.90},
+        "cotton_poplin": {"textures": make_woven_fabric_textures((242, 239, 233), 56, 0.80, seed=63), "metallic": 0.0, "roughness": 0.82},
+        "human_skin": {"textures": make_skin_textures((198, 156, 128), seed=89), "metallic": 0.0, "roughness": 0.60},
+        "hair_raven": {"textures": make_hair_textures((26, 21, 19), seed=101), "metallic": 0.0, "roughness": 0.40},
+        "brass": {"baseColorFactor": [0.80, 0.67, 0.45, 1.0], "metallic": 0.94, "roughness": 0.22},
+    }
+    return parts, materials
+
+
+def build_fashion_model_denim_tailored() -> Tuple[List[MeshPart], Dict[str, dict]]:
+    """
+    1.80m Editorial Fashion Model in confident stride:
+    Raw indigo selvedge twill denim architectural jacket (structured collar, chest flap pockets,
+    metal shank buttons, folded cuffs) over ivory cotton shirt & wide-leg pleated camel wool trousers.
+    """
+    parts: List[MeshPart] = []
+
+    parts.append(make_lathe([(0.001, 0), (0.23, 0), (0.23, 0.024), (0.21, 0.034), (0.001, 0.034)], "brass", segments=48))
+
+    # Wide-leg tailored camel wool trousers in natural forward stride (y = 0.07 .. 1.04)
+    for side, z_foot, z_hip in [(-0.088, 0.085, 0.015), (0.088, -0.075, -0.015)]:
+        shoe = make_beveled_slab(0.082, 0.048, 0.165, 0.020, "espresso_leather", corner_segs=6)
+        parts.append(transform_mesh(shoe, translate=(side, 0.032, z_foot + 0.04)))
+
+        ny, nx = 34, 44
+        v = np.linspace(0.0, 1.0, ny)
+        t = np.linspace(0.0, 2.0 * math.pi, nx)
+        V, T = np.meshgrid(v, t, indexing="ij")
+        Y = 0.08 + V * 0.96
+        rx = (0.095 - 0.014 * V + 0.008 * np.sin(4.0 * T) * (1.0 - V))
+        rz = (0.098 - 0.012 * V + 0.008 * np.cos(4.0 * T) * (1.0 - V))
+        cz = z_foot * (1.0 - V) + z_hip * V
+        X = side + rx * np.cos(T)
+        Z = cz + rz * np.sin(T)
+        parts.append(make_grid_surface(X, Y, Z, "camel_wool", u_repeat=2.0, v_repeat=3.0))
+
+    # Pelvis / trouser waistband + espresso leather belt (seamless hip block)
+    waist_prof = [(0.146, 0.84), (0.156, 0.94), (0.144, 1.04), (0.134, 1.08)]
+    parts.append(make_lathe(waist_prof, "camel_wool", segments=48, rx_scale=1.18, rz_scale=0.80))
+    parts.append(make_lathe([(0.137, 1.02), (0.141, 1.03), (0.141, 1.062), (0.137, 1.07)], "espresso_leather", segments=48, rx_scale=1.18, rz_scale=0.80))
+
+    # Crisp cotton inner tee/shirt
+    parts.append(make_lathe([(0.130, 1.06), (0.155, 1.24), (0.168, 1.38), (0.068, 1.46)], "cotton_ivory", segments=40, rx_scale=1.02, rz_scale=0.72))
+
+    # Raw Selvedge Indigo Denim Architectural Jacket (y = 0.94 .. 1.47)
+    ny, nx = 52, 76
+    v = np.linspace(0.0, 1.0, ny)
+    theta = np.linspace(0.0, 2.0 * math.pi, nx)
+    V, T = np.meshgrid(v, theta, indexing="ij")
+    Y = 0.94 + V * 0.53
+    rx_j = _interp_profile(v, [(0.0, 0.168), (0.25, 0.164), (0.65, 0.184), (0.88, 0.194), (0.96, 0.138), (1.0, 0.070)])[:, None]
+    rz_j = _interp_profile(v, [(0.0, 0.128), (0.25, 0.124), (0.65, 0.140), (0.88, 0.114), (0.96, 0.088), (1.0, 0.066)])[:, None]
+    front_angle = np.abs(((T - math.pi * 0.5 + math.pi) % (2.0 * math.pi)) - math.pi)
+    placket_seam = -0.008 * np.exp(-(front_angle / 0.07) ** 2)
+    creases = 0.006 * np.sin(9.0 * T + 2.0 * V) * (1.0 - 0.5 * V)
+    X = (rx_j + creases) * np.cos(T)
+    Z = (rz_j + creases * 0.7 + placket_seam) * np.sin(T)
+    Y = Y - 0.020 * (np.cos(T) ** 2) * np.clip((V - 0.85) / 0.15, 0.0, 1.0)
+    parts.append(make_grid_surface(X, Y, Z, "selvedge_denim", u_repeat=3.0, v_repeat=2.2))
+
+    # Structured denim shirt collar + dual chest flap pockets + brass shank buttons
+    collar_prof = [(0.074, 1.44), (0.088, 1.49), (0.096, 1.520), (0.078, 1.520), (0.068, 1.47)]
+    parts.append(make_lathe(collar_prof, "selvedge_denim", segments=44, rx_scale=1.06, rz_scale=0.96))
+    for px in (-0.086, 0.086):
+        pkt = make_beveled_slab(0.082, 0.092, 0.016, 0.004, "selvedge_denim", corner_segs=4)
+        parts.append(transform_mesh(pkt, translate=(px, 1.27, 0.140), rotate_xyz=(0.0, px * 2.0, 0.0)))
+        flap = make_beveled_slab(0.086, 0.026, 0.020, 0.004, "selvedge_denim", corner_segs=4)
+        parts.append(transform_mesh(flap, translate=(px, 1.315, 0.143), rotate_xyz=(0.0, px * 2.0, 0.0)))
+        btn = make_lathe([(0.001, 0), (0.009, 0), (0.009, 0.006), (0.001, 0.007)], "brass", segments=14)
+        parts.append(transform_mesh(btn, translate=(px, 1.305, 0.154), rotate_xyz=(math.pi * 0.5, 0.0, 0.0)))
+
+    # Posed denim sleeves & natural hands (nested inside tailored shoulder seam)
+    left_arm = np.array([
+        [-0.174, 1.39, 0.0], [-0.218, 1.23, -0.015], [-0.228, 1.06, 0.015], [-0.208, 0.89, 0.065],
+    ])
+    parts.extend(build_posed_arm_and_hand(left_arm, np.array([0.056, 0.050, 0.044, 0.038]), "selvedge_denim", "human_skin", 0.88))
+    right_arm = np.array([
+        [0.174, 1.39, 0.0], [0.216, 1.22, 0.015], [0.218, 1.05, 0.055], [0.198, 0.90, 0.098],
+    ])
+    parts.extend(build_posed_arm_and_hand(right_arm, np.array([0.056, 0.050, 0.044, 0.038]), "selvedge_denim", "human_skin", 0.88))
+
+    # Realistic sculpted head with architectural editorial bob hairstyle
+    parts.extend(build_realistic_human_head(1.46, "human_skin", "hair_chestnut", hairstyle="editorial_bob", head_rot=(-0.02, -0.11, -0.02)))
+
+    materials = {
+        "selvedge_denim": {"textures": make_denim_textures((42, 59, 88), seed=67), "metallic": 0.0, "roughness": 0.90},
+        "camel_wool": {"textures": make_woven_fabric_textures((176, 152, 124), 38, 0.88, seed=71), "metallic": 0.0, "roughness": 0.88},
+        "cotton_ivory": {"textures": make_woven_fabric_textures((244, 240, 232), 54, 0.82, seed=73), "metallic": 0.0, "roughness": 0.84},
+        "espresso_leather": {"textures": make_leather_textures((54, 37, 28), seed=75), "metallic": 0.04, "roughness": 0.38},
+        "human_skin": {"textures": make_skin_textures((166, 120, 92), seed=93), "metallic": 0.0, "roughness": 0.58},
+        "hair_chestnut": {"textures": make_hair_textures((58, 38, 28), seed=107), "metallic": 0.0, "roughness": 0.42},
+        "brass": {"baseColorFactor": [0.81, 0.68, 0.46, 1.0], "metallic": 0.94, "roughness": 0.22},
+    }
+    return parts, materials
+
+
+def build_fashion_model_silk_evening() -> Tuple[List[MeshPart], Dict[str, dict]]:
+    """
+    1.83m Haute-Couture Evening Model in graceful runway turn:
+    Liquid bias-cut champagne-pearl silk gown with draped cowl neckline, sculptural waist sash,
+    fluid floor-grazing vertical bias pleats, sculpted exposed shoulders/arms/collarbone & Parisian chignon.
+    """
+    parts: List[MeshPart] = []
+
+    parts.append(make_lathe([(0.001, 0), (0.24, 0), (0.24, 0.024), (0.22, 0.034), (0.001, 0.034)], "brass", segments=52))
+
+    # Sculpted exposed upper chest, collarbones & sloping anatomical shoulders (y = 1.24 .. 1.47)
+    torso_prof = [
+        (0.125, 1.24), (0.148, 1.32), (0.164, 1.38), (0.166, 1.415), (0.115, 1.45), (0.058, 1.47),
+    ]
+    parts.append(make_lathe(torso_prof, "human_skin", segments=48, rx_scale=1.06, rz_scale=0.68))
+
+    # Liquid bias-cut champagne silk evening gown (y = 0.04 .. 1.38)
+    ny, nx = 84, 96
+    v = np.linspace(0.0, 1.0, ny)
+    theta = np.linspace(0.0, 2.0 * math.pi, nx)
+    V, T = np.meshgrid(v, theta, indexing="ij")
+    Y = 0.04 + V * 1.34
+
+    rx_g = _interp_profile(v, [
+        (0.00, 0.345), (0.18, 0.268), (0.42, 0.212), (0.62, 0.194),
+        (0.74, 0.124), (0.88, 0.164), (0.96, 0.158), (1.00, 0.142),
+    ])[:, None]
+    rz_g = _interp_profile(v, [
+        (0.00, 0.305), (0.18, 0.232), (0.42, 0.175), (0.62, 0.158),
+        (0.74, 0.102), (0.88, 0.130), (0.96, 0.118), (1.00, 0.102),
+    ])[:, None]
+
+    # Bust contour & graceful cowl drape at upper front
+    front_mask = np.maximum(0.0, np.sin(T)) ** 1.3
+    bust_lift = 0.024 * np.exp(-((V - 0.89) / 0.075) ** 2) * front_mask
+    cowl_ripple = 0.008 * np.sin(24.0 * V) * np.exp(-((V - 0.94) / 0.06) ** 2) * front_mask
+
+    # Deep liquid cascading bias folds flaring toward floor train
+    fold_env = np.clip((0.74 - V) / 0.74, 0.0, 1.0) ** 1.1
+    folds = (
+        0.022 * np.sin(9.0 * T + 0.7 * V)
+        + 0.013 * np.sin(15.0 * T - 0.9 * V + 0.5)
+        + 0.007 * np.cos(21.0 * T)
+    ) * fold_env
+    # Subtle rear couture train sweep
+    train_z = -0.095 * np.maximum(0.0, -np.sin(T)) * ((1.0 - V) ** 2.2)
+
+    X = (rx_g + folds) * np.cos(T)
+    Z = (rz_g + bust_lift + cowl_ripple + folds * 0.85) * np.sin(T) + train_z
+    Y = Y + 0.012 * np.sin(9.0 * T) * ((1.0 - V) ** 2.0)
+    parts.append(make_grid_surface(X, Y, Z, "liquid_silk", u_repeat=4.0, v_repeat=4.0))
+
+    # Sculpted silk draped shoulder strap & diagonal waist obi sash
+    sash_prof = [(0.128, 0.99), (0.138, 1.015), (0.138, 1.068), (0.128, 1.095)]
+    parts.append(make_lathe(sash_prof, "gold_silk_sash", segments=56, rx_scale=1.02, rz_scale=0.82))
+
+    # Graceful exposed anatomical arms & poised hands (blending seamlessly into shoulder sockets)
+    left_arm = np.array([
+        [-0.162, 1.39, -0.005], [-0.205, 1.23, -0.012], [-0.214, 1.06, 0.025], [-0.185, 0.92, 0.095],
+    ])
+    parts.extend(build_posed_arm_and_hand(left_arm, np.array([0.044, 0.037, 0.032, 0.026]), "human_skin", "human_skin", 0.0))
+
+    right_arm = np.array([
+        [0.162, 1.39, -0.005], [0.218, 1.24, -0.015], [0.236, 1.11, 0.020], [0.155, 1.03, 0.118],
+    ])
+    parts.extend(build_posed_arm_and_hand(right_arm, np.array([0.044, 0.037, 0.032, 0.026]), "human_skin", "human_skin", 0.0))
+
+    # Sculpted head with classic Parisian chignon bun
+    parts.extend(build_realistic_human_head(1.47, "human_skin", "hair_espresso", hairstyle="chignon", head_rot=(-0.05, 0.16, 0.03)))
+
+    materials = {
+        "liquid_silk": {"textures": make_silk_textures((235, 221, 199), seed=79), "metallic": 0.08, "roughness": 0.28},
+        "gold_silk_sash": {"textures": make_silk_textures((208, 178, 128), seed=83), "metallic": 0.18, "roughness": 0.26},
+        "human_skin": {"textures": make_skin_textures((218, 182, 158), seed=97), "metallic": 0.0, "roughness": 0.56},
+        "hair_espresso": {"textures": make_hair_textures((38, 27, 21), seed=113), "metallic": 0.0, "roughness": 0.38},
+        "brass": {"baseColorFactor": [0.81, 0.68, 0.46, 1.0], "metallic": 0.94, "roughness": 0.22},
+    }
+    return parts, materials
+
+
 def main() -> None:
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     builders = [
@@ -1643,6 +2315,9 @@ def main() -> None:
         ("couture_mannequin_coat.glb", build_couture_mannequin_coat),
         ("couture_mannequin_dress.glb", build_couture_mannequin_dress),
         ("couture_mannequin_street.glb", build_couture_mannequin_street),
+        ("fashion_model_runway_leather.glb", build_fashion_model_runway_leather),
+        ("fashion_model_denim_tailored.glb", build_fashion_model_denim_tailored),
+        ("fashion_model_silk_evening.glb", build_fashion_model_silk_evening),
         ("boutique_garment_rack.glb", build_boutique_garment_rack),
         ("arched_atelier_mirror.glb", build_arched_atelier_mirror),
         ("travertine_display_table.glb", build_travertine_display_table),

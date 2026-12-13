@@ -194,39 +194,42 @@ export const BOUTIQUE_WAYPOINTS: BoutiqueWaypoint[] = [
 ];
 
 /**
- * Carefully authored Catmull-Rom cinematic camera path threading cleanly through
- * every monumental archway with gentle lateral reveals and zero wall clipping.
+ * Carefully authored environment-aware Catmull-Rom cinematic camera path:
+ * Glides smoothly around every central plinth, console, and fashion model with generous
+ * clearance and threads cleanly through every monumental portal archway (zero clipping).
  */
 const CAMERA_POS_CONTROL_POINTS = [
   new THREE.Vector3(0.0, 1.72, 6.45),    // 0.00 Grand Entrance hero framing
-  new THREE.Vector3(1.55, 1.76, 2.2),    // 0.09 Sweeping cinema arc around Hero Rotunda
-  new THREE.Vector3(0.45, 1.82, -3.6),   // 0.17 Approaching Grand Portal Arch I
-  new THREE.Vector3(-0.45, 1.76, -9.2),  // 0.26 Entering Main Flagship Showroom
-  new THREE.Vector3(0.65, 1.72, -14.8),  // 0.35 Gliding past showroom racks & island console
-  new THREE.Vector3(-0.25, 1.78, -20.2), // 0.43 Approaching New Arrivals Arch II
-  new THREE.Vector3(0.32, 1.78, -24.6),  // 0.52 Entering Sunlit New Arrivals Rotunda
-  new THREE.Vector3(-0.42, 1.76, -31.2), // 0.61 Sweeping past curved new-arrivals crescent
-  new THREE.Vector3(0.18, 1.80, -35.2),  // 0.68 Approaching Collection Concourse Arch III
-  new THREE.Vector3(-0.35, 1.76, -38.6), // 0.76 Entering Dynamic Collection Galleries
-  new THREE.Vector3(0.42, 1.75, -45.4),  // 0.85 Gliding past themed collection pavilions
-  new THREE.Vector3(-0.12, 1.76, -51.6), // 0.92 Approaching Editorial Salon Arch IV
-  new THREE.Vector3(0.0, 1.72, -55.8),   // 1.00 Settling in Editorial Campaign & Maison Salon
+  new THREE.Vector3(2.05, 1.74, -0.4),   // 0.09 Sweeping cinema arc cleanly around Hero Rotunda
+  new THREE.Vector3(0.55, 1.80, -6.5),   // 0.17 Threading Grand Portal Arch I
+  new THREE.Vector3(-1.35, 1.74, -10.8), // 0.25 Entering Main Flagship Showroom promenade
+  new THREE.Vector3(-1.75, 1.72, -14.8), // 0.34 Gliding cleanly past left of Travertine Island Console
+  new THREE.Vector3(1.55, 1.76, -20.4),  // 0.42 Sweeping right of Showroom Couture Podium
+  new THREE.Vector3(0.35, 1.80, -23.6),  // 0.48 Threading New Arrivals Arch II
+  new THREE.Vector3(-0.35, 1.76, -25.6), // 0.54 Grand framing of Space 03 Virtual Fashion Show Cast
+  new THREE.Vector3(3.75, 1.76, -29.8),  // 0.63 Sweeping cleanly around Rotunda Dais inside Colonnade
+  new THREE.Vector3(0.35, 1.80, -35.8),  // 0.70 Threading Collection Concourse Arch III
+  new THREE.Vector3(-1.65, 1.74, -40.2), // 0.77 Entering Dynamic Collection Galleries
+  new THREE.Vector3(-2.15, 1.74, -45.4), // 0.85 Gliding cleanly past left of Collection Centerpiece
+  new THREE.Vector3(-0.25, 1.78, -53.2), // 0.93 Threading Editorial Salon Arch IV
+  new THREE.Vector3(0.0, 1.74, -56.4),   // 1.00 Settling in Editorial Campaign & Maison Salon
 ];
 
 const CAMERA_TARGET_CONTROL_POINTS = [
   new THREE.Vector3(0.0, 1.32, -0.4),    // Centerpiece Hero Sculpture / AI Model
-  new THREE.Vector3(0.0, 1.30, -1.2),    // Hold hero during sweeping orbit
-  new THREE.Vector3(0.0, 1.45, -11.5),   // Reveal Flagship Showroom through Arch I
+  new THREE.Vector3(0.0, 1.32, -0.4),    // Hold hero during sweeping orbit
+  new THREE.Vector3(0.0, 1.42, -13.5),   // Reveal Flagship Showroom through Arch I
   new THREE.Vector3(0.0, 1.24, -16.8),   // Main Showroom mannequins, racks & plinths
-  new THREE.Vector3(-0.15, 1.22, -20.6), // Deep showroom toward travertine console
-  new THREE.Vector3(0.0, 1.35, -28.0),   // Reveal New Arrivals Rotunda through Arch II
-  new THREE.Vector3(0.0, 1.24, -30.5),   // New Arrivals crescent centerpiece
-  new THREE.Vector3(0.0, 1.32, -36.5),   // Look toward Collection Concourse
-  new THREE.Vector3(0.0, 1.38, -42.5),   // Reveal Collection Galleries through Arch III
-  new THREE.Vector3(0.0, 1.26, -45.6),   // Collection Pavilions rotunda & alcoves
-  new THREE.Vector3(0.0, 1.28, -50.8),   // Deeper collection pavilions
-  new THREE.Vector3(0.0, 1.50, -60.5),   // Reveal Editorial Campaign Apse through Arch IV
-  new THREE.Vector3(0.0, 1.62, -64.5),   // Grand Campaign Triptych & Salon Lounge
+  new THREE.Vector3(0.0, 1.22, -20.4),   // Look across Travertine Console toward Showroom Podium
+  new THREE.Vector3(0.0, 1.34, -27.5),   // Look toward New Arrivals Arch II
+  new THREE.Vector3(0.0, 1.32, -29.5),   // Reveal Virtual Fashion Show Rotunda
+  new THREE.Vector3(0.0, 1.28, -29.8),   // Showcase 3-model Fashion Show cast
+  new THREE.Vector3(0.0, 1.32, -33.5),   // Sweep around rotunda looking toward Arch III
+  new THREE.Vector3(0.0, 1.38, -44.0),   // Reveal Collection Galleries through Arch III
+  new THREE.Vector3(0.0, 1.28, -45.2),   // Collection Pavilions rotunda & centerpiece
+  new THREE.Vector3(0.0, 1.32, -51.5),   // Deeper collection pavilions
+  new THREE.Vector3(0.0, 1.56, -61.5),   // Reveal Editorial Campaign Apse through Arch IV
+  new THREE.Vector3(0.0, 1.82, -66.0),   // Grand Campaign Triptych & Salon Banquettes
 ];
 
 const positionCurve = new THREE.CatmullRomCurve3(CAMERA_POS_CONTROL_POINTS, false, 'catmullrom', 0.45);

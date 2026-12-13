@@ -478,9 +478,9 @@ export function BoutiqueArchitecture({
       roughness: 0.3,
     });
 
-    // Monumental curved Venetian plaster apse enclosing Space 05 Editorial Salon (z = -60..-67.2)
-    const apse = new THREE.CylinderGeometry(7.35, 7.35, 5.6, 72, 1, true, Math.PI * 0.5, Math.PI);
-    const apseSkirt = new THREE.CylinderGeometry(7.28, 7.28, 0.14, 72, 1, true, Math.PI * 0.5, Math.PI);
+    // Monumental curved Venetian plaster apse enclosing Space 05 Editorial Salon (cleanly behind Arch IV at z=-53.6)
+    const apse = new THREE.CylinderGeometry(6.45, 6.45, 5.6, 72, 1, true, Math.PI * 0.5, Math.PI);
+    const apseSkirt = new THREE.CylinderGeometry(6.38, 6.38, 0.14, 72, 1, true, Math.PI * 0.5, Math.PI);
     const halo = new THREE.TorusGeometry(2.05, 0.028, 20, 72, Math.PI);
     const rotundaRing = new THREE.RingGeometry(4.35, 4.44, 72);
 
@@ -792,7 +792,7 @@ export function BoutiqueArchitecture({
         brassMaterial={brassMat}
       />
 
-      {/* Entrance Flanking Mannequin Podiums */}
+      {/* Entrance Flanking Mannequin Podiums & Classical Bust Pedestal */}
       <MarblePlinth
         position={[-3.75, 0, -1.9]}
         radius={0.54}
@@ -807,6 +807,33 @@ export function BoutiqueArchitecture({
         marbleMaterial={plinthMat}
         brassMaterial={brassMat}
       />
+      <MarblePlinth
+        position={[-5.65, 0, -4.25]}
+        radius={0.34}
+        height={0.94}
+        marbleMaterial={plinthMat}
+        brassMaterial={brassMat}
+      />
+
+      {/* Space 02 Main Showroom Overhead Architectural Walnut & Brass Skylight Louvers */}
+      {[-9.8, -11.4, -13.0, -14.6, -16.2, -17.8, -19.4, -21.0].map((lz) => (
+        <group key={`louver-${lz}`} position={[0, 5.42, lz]}>
+          <mesh material={walnutPanelMat} castShadow>
+            <boxGeometry args={[3.45, 0.14, 0.08]} />
+          </mesh>
+          <mesh position={[0, -0.075, 0]} material={brassMat}>
+            <boxGeometry args={[3.48, 0.018, 0.09]} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Space 02 Showroom Honed Travertine Central Runway Carpet Inlay */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.0025, -14.8]} receiveShadow material={plinthMat}>
+        <planeGeometry args={[3.8, 13.8]} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.0045, -14.8]} material={brassMat}>
+        <ringGeometry args={[1.65, 1.71, 64]} />
+      </mesh>
 
       {/* Space 02 Main Showroom Sculptural Couture Podiums */}
       <MarblePlinth
@@ -831,23 +858,109 @@ export function BoutiqueArchitecture({
         brassMaterial={brassMat}
       />
 
-      {/* Space 03 New Arrivals Rotunda Center Sculptural Stage */}
-      <MarblePlinth
-        position={[0, 0, -29.5]}
-        radius={0.95}
-        height={0.28}
-        marbleMaterial={plinthMat}
-        brassMaterial={brassMat}
-      />
+      {/* ================================================================= */}
+      {/* SPACE 03: VIRTUAL FASHION SHOW & NEW ARRIVALS ROTUNDA AMPHITHEATER */}
+      {/* Curved colonnade screen + stepped marble exhibition dais + halo    */}
+      {/* ================================================================= */}
+      <group position={[0, 0, -29.5]}>
+        {/* Curved Semicircular Fluted Colonnade Defining a True Rotunda Chamber */}
+        {[-1.18, -0.82, -0.46, 0.46, 0.82, 1.18].map((ang) => {
+          const r = 5.85;
+          const cxL = -Math.cos(ang) * r;
+          const czL = Math.sin(ang) * r * 0.82;
+          const cxR = Math.cos(ang) * r;
+          const czR = Math.sin(ang) * r * 0.82;
+          return (
+            <group key={`rotunda-col-${ang}`}>
+              {[
+                [cxL, czL],
+                [cxR, czR],
+              ].map(([cx, cz], idx) => (
+                <group key={idx} position={[cx, 0, cz]}>
+                  <mesh position={[0, 2.74, 0]} material={plinthMat} castShadow receiveShadow>
+                    <cylinderGeometry args={[0.16, 0.19, 5.48, 28]} />
+                  </mesh>
+                  <mesh position={[0, 0.09, 0]} material={darkMarbleMat}>
+                    <cylinderGeometry args={[0.24, 0.26, 0.18, 28]} />
+                  </mesh>
+                  <mesh position={[0, 5.36, 0]} material={brassMat}>
+                    <cylinderGeometry args={[0.23, 0.18, 0.12, 28]} />
+                  </mesh>
+                </group>
+              ))}
+            </group>
+          );
+        })}
 
-      {/* Space 04 Collection Concourse Center Rotunda Podium */}
+        {/* Raised Stepped Exhibition Dais for the Virtual Fashion Show Cast */}
+        <MarblePlinth
+          position={[0, 0, 0]}
+          radius={2.35}
+          height={0.14}
+          marbleMaterial={darkMarbleMat}
+          brassMaterial={brassMat}
+        />
+        <MarblePlinth
+          position={[0, 0.14, 0]}
+          radius={1.08}
+          height={0.22}
+          marbleMaterial={plinthMat}
+          brassMaterial={brassMat}
+        />
+        {/* Flanking Elevated Campaign Model Podiums on the Rotunda Crescent */}
+        <MarblePlinth
+          position={[-2.55, 0, -1.15]}
+          radius={0.58}
+          height={0.22}
+          marbleMaterial={darkMarbleMat}
+          brassMaterial={brassMat}
+        />
+        <MarblePlinth
+          position={[2.55, 0, -1.15]}
+          radius={0.58}
+          height={0.22}
+          marbleMaterial={darkMarbleMat}
+          brassMaterial={brassMat}
+        />
+
+        {/* Suspended Architectural Runway Halo Ring with Concealed Warm Glow */}
+        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 4.15, 0]} material={brassMat}>
+          <torusGeometry args={[2.55, 0.045, 16, 72]} />
+        </mesh>
+        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 4.11, 0]} material={coveGlowMat}>
+          <torusGeometry args={[2.55, 0.022, 12, 72]} />
+        </mesh>
+      </group>
+
+      {/* ================================================================= */}
+      {/* SPACE 04: COLLECTION CONCOURSE CENTER ROTUNDA & OVERHEAD TRUSSES  */}
+      {/* ================================================================= */}
+      {[-39.6, -45.2, -50.6].map((cz) => (
+        <mesh key={`col-truss-${cz}`} position={[0, 5.26, cz]} material={brassMat}>
+          <boxGeometry args={[12.8, 0.055, 0.075]} />
+        </mesh>
+      ))}
       <MarblePlinth
         position={[0, 0, -45.2]}
-        radius={0.76}
+        radius={0.82}
         height={0.36}
         marbleMaterial={plinthMat}
         brassMaterial={brassMat}
       />
+
+      {/* ================================================================= */}
+      {/* SPACE 05: EDITORIAL APSE BRASS WALL SCONCES & SALON HEARTH        */}
+      {/* ================================================================= */}
+      {[-6.2, 6.2].map((sx) => (
+        <group key={`sconce-${sx}`} position={[sx, 2.35, -58.4]}>
+          <mesh material={brassMat}>
+            <cylinderGeometry args={[0.028, 0.028, 1.35, 16]} />
+          </mesh>
+          <mesh position={[0, 0, 0.05]} material={coveGlowMat}>
+            <cylinderGeometry args={[0.042, 0.042, 0.95, 16]} />
+          </mesh>
+        </group>
+      ))}
     </group>
   );
 }

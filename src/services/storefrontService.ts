@@ -1,4 +1,9 @@
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import {
+  isMissingSchemaError,
+  isSupabaseConfigured,
+  MISSING_SCHEMA_HELP,
+  supabase,
+} from '@/lib/supabase';
 import type {
   Category,
   Collection,
@@ -32,16 +37,29 @@ function assertConfigured() {
   }
 }
 
-export async function fetchStoreSettings(): Promise<StoreSettings | null> {
-  if (!isSupabaseConfigured) return null;
+export async function fetchStoreSettingsWithStatus(): Promise<{
+  settings: StoreSettings | null;
+  schemaMissing: boolean;
+}> {
+  if (!isSupabaseConfigured) return { settings: null, schemaMissing: false };
   const { data, error } = await supabase
     .from('store_settings')
     .select('*')
     .eq('id', 1)
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
-  return data as StoreSettings | null;
+  if (error) {
+    if (isMissingSchemaError(error)) {
+      return { settings: null, schemaMissing: true };
+    }
+    throw new Error(error.message);
+  }
+  return { settings: data as StoreSettings | null, schemaMissing: false };
+}
+
+export async function fetchStoreSettings(): Promise<StoreSettings | null> {
+  const { settings } = await fetchStoreSettingsWithStatus();
+  return settings;
 }
 
 export async function fetchHomepageBundle(): Promise<{
@@ -109,6 +127,29 @@ export async function fetchHomepageBundle(): Promise<{
     fetchPublishedHero3DAsset(),
     fetchWorldSceneConfig(),
   ]);
+
+  const queryErrors = [
+    sectionsRes.error,
+    bannersRes.error,
+    categoriesRes.error,
+    collectionsRes.error,
+    productsRes.error,
+  ].filter(Boolean);
+
+  if (queryErrors.some((e) => isMissingSchemaError(e))) {
+    return {
+      sections: [],
+      banners: [],
+      categories: [],
+      collections: [],
+      allProducts: [],
+      featuredProducts: [],
+      newArrivals: [],
+      bestSellers: [],
+      publishedHero: null,
+      worldConfig: null,
+    };
+  }
 
   if (sectionsRes.error) throw new Error(sectionsRes.error.message);
   if (bannersRes.error) throw new Error(bannersRes.error.message);
@@ -181,7 +222,12 @@ export async function fetchCatalogProducts(filters: ProductQueryFilters = {}): P
   }
 
   const { data, error } = await query;
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (isMissingSchemaError(error)) {
+      return { products: [], total: 0, availableSizes: [], availableColors: [] };
+    }
+    throw new Error(error.message);
+  }
 
   let items = (data || []) as Product[];
 
@@ -254,8 +300,12 @@ export async function fetchVisibleCategoriesAndCollections(): Promise<{
     supabase.from('categories').select('*').eq('is_visible', true).order('sort_order', { ascending: true }),
     supabase.from('collections').select('*').eq('is_visible', true).order('sort_order', { ascending: true }),
   ]);
-  if (catRes.error) throw new Error(catRes.error.message);
-  if (colRes.error) throw new Error(colRes.error.message);
+  if (catRes.error || colRes.error) {
+    if (isMissingSchemaError(catRes.error) || isMissingSchemaError(colRes.error)) {
+      return { categories: [], collections: [] };
+    }
+    throw new Error((catRes.error || colRes.error)!.message);
+  }
   return {
     categories: (catRes.data || []) as Category[],
     collections: (colRes.data || []) as Collection[],
@@ -271,7 +321,10 @@ export async function fetchProductBySlug(slug: string): Promise<Product | null> 
     .eq('status', 'published')
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (isMissingSchemaError(error)) return null;
+    throw new Error(error.message);
+  }
   return data as Product | null;
 }
 
@@ -368,6 +421,7 @@ export async function createCodOrder(params: {
   });
 
   if (error) {
+    if (isMissingSchemaError(error)) throw new Error(MISSING_SCHEMA_HELP);
     throw new Error(error.message);
   }
   return data as OrderConfirmationPayload;
@@ -379,7 +433,10 @@ export async function trackOrder(orderNumber: string, phone: string): Promise<Tr
     p_order_number: orderNumber.trim(),
     p_phone: phone.trim(),
   });
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (isMissingSchemaError(error)) throw new Error(MISSING_SCHEMA_HELP);
+    throw new Error(error.message);
+  }
   return (data as TrackedOrder | null) ?? null;
 }
 

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import {
   ArrowDown,
   ArrowRight,
+  Camera,
   Compass,
   Eye,
   Layers,
@@ -25,13 +26,14 @@ import type {
   StoreSettings,
   WorldSceneConfig,
 } from '@/types/database';
-import { formatMoney, getEffectivePrice } from '@/lib/format';
+import { formatMoney, getEffectivePrice, getPrimaryImage } from '@/lib/format';
 import { NormalizedGLTFModel } from '../NormalizedGLTFModel';
 import { detectWebGLSupport, isLowPowerDevice, usePrefersReducedMotion } from '../webglSupport';
 import { BoutiqueArchitecture } from './BoutiqueArchitecture';
 import { ProductDisplayPlinth } from './ProductDisplayPlinth';
 import { CollectionWings } from './CollectionWingDisplay';
 import { EditorialLookbookGallery } from './EditorialLookbookGallery';
+import { ProductPresentationStage } from './ProductPresentationStage';
 import { ProductInspectionDrawer } from './ProductInspectionDrawer';
 import {
   BOUTIQUE_WAYPOINTS,
@@ -39,17 +41,79 @@ import {
   clampProgress,
   getActiveZoneForProgress,
   getLightingAtmosphere,
+  PRODUCT_ATELIER_CAMERA,
   sampleWorldCamera,
 } from './worldConfig';
 
 const CHAIR_TINT = { fabric: '#4B3A32', mango: '#4B3A32', velvet: '#4B3A32', cloth: '#4B3A32' };
 
-// Preload core entrance assets immediately; deeper wing GLBs load progressively
+interface FashionShowLook {
+  id: string;
+  index: string;
+  title: string;
+  fabricNote: string;
+  modelUrl: string;
+  position: [number, number, number];
+  rotationY: number;
+  height: number;
+  cameraPosition: [number, number, number];
+  lookAt: [number, number, number];
+  detailCameraPosition: [number, number, number];
+  detailLookAt: [number, number, number];
+}
+
+const VIRTUAL_FASHION_SHOW_LOOKS: FashionShowLook[] = [
+  {
+    id: 'look-silk',
+    index: 'LOOK 01',
+    title: 'Liquid Champagne Bias Silk',
+    fabricNote: 'Fluid charmeuse silk · Cowl drape & sculptural gold obi sash',
+    modelUrl: '/models/boutique/fashion_model_silk_evening.glb',
+    position: [0, 0.36, -29.5],
+    rotationY: 0.08,
+    height: 1.83,
+    cameraPosition: [0.35, 1.62, -25.8],
+    lookAt: [0, 1.38, -29.5],
+    detailCameraPosition: [-0.42, 1.66, -27.55],
+    detailLookAt: [0, 1.48, -29.5],
+  },
+  {
+    id: 'look-leather',
+    index: 'LOOK 02',
+    title: 'Belted Calfskin Atelier Trench',
+    fabricNote: 'Full-grain pebbled calfskin · Crisp cotton poplin & brushed brass hardware',
+    modelUrl: '/models/boutique/fashion_model_runway_leather.glb',
+    position: [-2.55, 0.22, -30.65],
+    rotationY: 0.44,
+    height: 1.82,
+    cameraPosition: [-0.85, 1.56, -27.35],
+    lookAt: [-2.55, 1.24, -30.65],
+    detailCameraPosition: [-1.62, 1.52, -28.95],
+    detailLookAt: [-2.55, 1.36, -30.65],
+  },
+  {
+    id: 'look-denim',
+    index: 'LOOK 03',
+    title: 'Raw Selvedge Tailored Ensemble',
+    fabricNote: '3x1 indigo selvedge twill denim · Pleated camel merino wool trousers',
+    modelUrl: '/models/boutique/fashion_model_denim_tailored.glb',
+    position: [2.55, 0.22, -30.65],
+    rotationY: -0.44,
+    height: 1.80,
+    cameraPosition: [0.85, 1.56, -27.35],
+    lookAt: [2.55, 1.24, -30.65],
+    detailCameraPosition: [1.62, 1.52, -28.95],
+    detailLookAt: [2.55, 1.36, -30.65],
+  },
+];
+
+// Preload core Grand Entrance assets immediately; deeper wing GLBs load progressively
 [
-  '/models/showroom/Corset.glb',
-  '/models/showroom/modern_ceiling_lamp_01.glb',
+  '/models/boutique/flagship_couture_figure.glb',
+  '/models/boutique/sculptural_chandelier.glb',
+  '/models/boutique/fashion_model_runway_leather.glb',
+  '/models/boutique/fashion_model_silk_evening.glb',
   '/models/showroom/SheenChair.glb',
-  '/models/showroom/marble_bust_01.glb',
 ].forEach((p) => useGLTF.preload(p));
 
 class WorldErrorBoundary extends Component<
@@ -70,8 +134,276 @@ interface FocusOverride {
   cameraPosition: [number, number, number];
   lookAt: [number, number, number];
   label: string;
+  isAtelier?: boolean;
 }
 
+/**
+ * Adds ultra-subtle organic breathing and poised editorial weight-shift
+ * to human fashion models so characters feel alive without robotic motion.
+ */
+function LivingFashionFigure({
+  url,
+  targetHeight,
+  position,
+  rotationY = 0,
+  phase = 0,
+  paused,
+  reducedMotion,
+  onClick,
+  envMapIntensity = 1.2,
+}: {
+  url: string;
+  targetHeight: number;
+  position: [number, number, number];
+  rotationY?: number;
+  phase?: number;
+  paused: boolean;
+  reducedMotion: boolean;
+  onClick?: () => void;
+  envMapIntensity?: number;
+}) {
+  const ref = useRef<THREE.Group>(null);
+  const [hovered, setHovered] = useState(false);
+
+  useEffect(() => {
+    if (hovered && onClick) {
+      document.body.style.cursor = 'pointer';
+      return () => {
+        document.body.style.cursor = 'auto';
+      };
+    }
+  }, [hovered, onClick]);
+
+  useFrame((state) => {
+    if (!ref.current) return;
+    if (paused || reducedMotion) {
+      ref.current.rotation.y = rotationY;
+      ref.current.rotation.z = 0;
+      ref.current.scale.set(1, 1, 1);
+      return;
+    }
+    const t = state.clock.elapsedTime + phase;
+    // Natural calm human breathing cycle (~4.2s) & poised weight shift
+    const breath = Math.sin(t * 1.48);
+    ref.current.scale.set(1 + breath * 0.0025, 1 + breath * 0.0038, 1 + breath * 0.0025);
+    ref.current.rotation.y = rotationY + Math.sin(t * 0.42) * 0.018;
+    ref.current.rotation.z = Math.cos(t * 0.55) * 0.0045;
+  });
+
+  return (
+    <group
+      ref={ref}
+      position={position}
+      rotation={[0, rotationY, 0]}
+      onPointerOver={
+        onClick
+          ? (e) => {
+              e.stopPropagation();
+              setHovered(true);
+            }
+          : undefined
+      }
+      onPointerOut={
+        onClick
+          ? (e) => {
+              e.stopPropagation();
+              setHovered(false);
+            }
+          : undefined
+      }
+      onClick={
+        onClick
+          ? (e) => {
+              e.stopPropagation();
+              onClick();
+            }
+          : undefined
+      }
+    >
+      <NormalizedGLTFModel
+        url={url}
+        targetHeight={targetHeight}
+        envMapIntensity={hovered ? envMapIntensity + 0.18 : envMapIntensity}
+      />
+    </group>
+  );
+}
+
+/**
+ * Adds subtle architectural gallery air-current shimmer to hanging garments on brass racks.
+ */
+function LivingGarmentRack({
+  position,
+  rotationY,
+  phase,
+  paused,
+  reducedMotion,
+}: {
+  position: [number, number, number];
+  rotationY: number;
+  phase: number;
+  paused: boolean;
+  reducedMotion: boolean;
+}) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame((state) => {
+    if (!ref.current || paused || reducedMotion) return;
+    const t = state.clock.elapsedTime + phase;
+    ref.current.rotation.z = Math.sin(t * 0.72) * 0.0022;
+  });
+  return (
+    <group ref={ref} position={position} rotation={[0, rotationY, 0]}>
+      <NormalizedGLTFModel url="/models/boutique/boutique_garment_rack.glb" targetHeight={1.74} />
+    </group>
+  );
+}
+
+/**
+ * Animated gallery lighting rig: gently modulates showroom warmth and tracks
+ * the active Virtual Fashion Show spotlight smoothly toward the selected look.
+ */
+function DynamicGalleryLights({
+  atmosphere,
+  activeShowLook,
+  paused,
+  reducedMotion,
+  lowPower,
+}: {
+  atmosphere: ReturnType<typeof getLightingAtmosphere>;
+  activeShowLook: FashionShowLook | null;
+  paused: boolean;
+  reducedMotion: boolean;
+  lowPower: boolean;
+}) {
+  const showSpotRef = useRef<THREE.SpotLight>(null);
+  const showTarget = useMemo(() => new THREE.Object3D(), []);
+  const entranceSpotRef = useRef<THREE.SpotLight>(null);
+
+  useEffect(() => {
+    showTarget.position.set(0, 1.35, -29.5);
+  }, [showTarget]);
+
+  useFrame((state, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const t = state.clock.elapsedTime;
+
+    if (showSpotRef.current) {
+      const tx = activeShowLook ? activeShowLook.position[0] : 0;
+      const tz = activeShowLook ? activeShowLook.position[2] : -29.5;
+      showTarget.position.x = THREE.MathUtils.damp(showTarget.position.x, tx, 4.5, dt);
+      showTarget.position.y = THREE.MathUtils.damp(showTarget.position.y, 1.35, 4.5, dt);
+      showTarget.position.z = THREE.MathUtils.damp(showTarget.position.z, tz, 4.5, dt);
+      showSpotRef.current.target = showTarget;
+      showSpotRef.current.target.updateMatrixWorld();
+
+      if (!paused && !reducedMotion) {
+        showSpotRef.current.intensity =
+          atmosphere.spotIntensity * 1.15 * (0.96 + 0.04 * Math.sin(t * 0.9));
+      }
+    }
+
+    if (entranceSpotRef.current && !paused && !reducedMotion) {
+      entranceSpotRef.current.intensity =
+        atmosphere.spotIntensity * 1.05 * (0.97 + 0.03 * Math.cos(t * 0.65));
+    }
+  });
+
+  return (
+    <>
+      <primitive object={showTarget} />
+      <ambientLight intensity={atmosphere.ambientIntensity} color={atmosphere.ambientColor} />
+
+      {/* Primary architectural skylight key */}
+      <directionalLight
+        position={[3.6, 6.2, 4.2]}
+        intensity={atmosphere.keyIntensity}
+        color={atmosphere.keyColor}
+        castShadow
+        shadow-mapSize={lowPower ? [1024, 1024] : [2048, 2048]}
+        shadow-camera-near={0.5}
+        shadow-camera-far={28}
+        shadow-camera-left={-8}
+        shadow-camera-right={8}
+        shadow-camera-top={8}
+        shadow-camera-bottom={-8}
+        shadow-bias={-0.0003}
+        shadow-normalBias={0.025}
+      />
+
+      {/* Cool gallery rim light for crisp fabric & silhouette separation */}
+      <directionalLight
+        position={[-4.5, 4.2, -32.0]}
+        intensity={atmosphere.rimIntensity}
+        color={atmosphere.rimColor}
+      />
+
+      {/* Space 01 Grand Entrance Hero Museum Spotlight */}
+      <spotLight
+        ref={entranceSpotRef}
+        position={[0, 4.9, 1.1]}
+        angle={0.48}
+        penumbra={0.88}
+        intensity={atmosphere.spotIntensity * 1.05}
+        distance={12}
+        decay={2}
+        color={atmosphere.spotColor}
+      />
+
+      {/* Space 02 Main Flagship Showroom Gallery Spots */}
+      <spotLight
+        position={[0, 5.1, -14.8]}
+        angle={0.62}
+        penumbra={0.86}
+        intensity={atmosphere.spotIntensity * 0.95}
+        distance={18}
+        decay={2}
+        color={atmosphere.spotColor}
+      />
+
+      {/* Space 03 Virtual Fashion Show Dynamic Tracking Spotlight */}
+      <spotLight
+        ref={showSpotRef}
+        position={[0, 5.15, -26.8]}
+        angle={0.52}
+        penumbra={0.82}
+        intensity={atmosphere.spotIntensity * 1.15}
+        distance={16}
+        decay={2}
+        color={atmosphere.spotColor}
+      />
+
+      {/* Space 04 Collection Galleries Concourse Key */}
+      <spotLight
+        position={[0, 5.1, -45.2]}
+        angle={0.64}
+        penumbra={0.85}
+        intensity={atmosphere.spotIntensity * 0.92}
+        distance={18}
+        decay={2}
+        color={atmosphere.spotColor}
+      />
+
+      {/* Space 05 Editorial Campaign Apse Warm Wash */}
+      <spotLight
+        position={[0, 5.0, -59.5]}
+        angle={0.66}
+        penumbra={0.88}
+        intensity={atmosphere.spotIntensity * 0.96}
+        distance={18}
+        decay={2}
+        color={atmosphere.spotColor}
+      />
+    </>
+  );
+}
+
+/**
+ * Environment-aware cinematic camera rig:
+ * - Smooth damped Catmull-Rom walkthrough along the 5 connected rooms
+ * - Bounded pointer parallax (clamped cleanly inside corridor clearance so it never clips walls)
+ * - Instant cinematic transition to Fashion Show looks, Collection Pavilions, Campaign Panels,
+ *   or Space 06 Private Product Presentation Atelier!
+ */
 function ScrollCameraRig({
   scrollProgressRef,
   focusOverride,
@@ -85,26 +417,43 @@ function ScrollCameraRig({
 }) {
   const { camera } = useThree();
   const smoothedProgress = useRef(0);
-  const currentLookAt = useRef(new THREE.Vector3(0, 1.2, -0.35));
+  const currentLookAt = useRef(new THREE.Vector3(0, 1.32, -0.4));
   const focusPosVec = useMemo(() => new THREE.Vector3(), []);
   const focusTargetVec = useMemo(() => new THREE.Vector3(), []);
+  const wasAtelierRef = useRef(false);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
-    const dampSpeed = reducedMotion ? 18 : 4.2;
+    const dampSpeed = reducedMotion ? 20 : 4.4;
 
     if (focusOverride) {
       focusPosVec.set(...focusOverride.cameraPosition);
       focusTargetVec.set(...focusOverride.lookAt);
 
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, focusPosVec.x, dampSpeed, dt);
-      camera.position.y = THREE.MathUtils.damp(camera.position.y, focusPosVec.y, dampSpeed, dt);
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, focusPosVec.z, dampSpeed, dt);
+      // Gentle pointer framing parallax inside focus views without clipping
+      let px = 0;
+      let py = 0;
+      if (!paused && !reducedMotion) {
+        px = THREE.MathUtils.clamp(state.pointer.x * 0.14, -0.18, 0.18);
+        py = THREE.MathUtils.clamp(state.pointer.y * 0.06, -0.08, 0.08);
+      }
 
-      currentLookAt.current.x = THREE.MathUtils.damp(currentLookAt.current.x, focusTargetVec.x, dampSpeed, dt);
-      currentLookAt.current.y = THREE.MathUtils.damp(currentLookAt.current.y, focusTargetVec.y, dampSpeed, dt);
-      currentLookAt.current.z = THREE.MathUtils.damp(currentLookAt.current.z, focusTargetVec.z, dampSpeed, dt);
+      // When teleporting into/out of the isolated Space 06 Private Atelier (x = 26), snap cleanly so
+      // camera never slices through the showroom outer wall!
+      const isAtelier = Boolean(focusOverride.isAtelier);
+      if (isAtelier && !wasAtelierRef.current) {
+        camera.position.set(focusPosVec.x + px, focusPosVec.y + py, focusPosVec.z);
+        currentLookAt.current.copy(focusTargetVec);
+      } else {
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, focusPosVec.x + px, dampSpeed, dt);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, focusPosVec.y + py, dampSpeed, dt);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, focusPosVec.z, dampSpeed, dt);
 
+        currentLookAt.current.x = THREE.MathUtils.damp(currentLookAt.current.x, focusTargetVec.x, dampSpeed, dt);
+        currentLookAt.current.y = THREE.MathUtils.damp(currentLookAt.current.y, focusTargetVec.y, dampSpeed, dt);
+        currentLookAt.current.z = THREE.MathUtils.damp(currentLookAt.current.z, focusTargetVec.z, dampSpeed, dt);
+      }
+      wasAtelierRef.current = isAtelier;
       camera.lookAt(currentLookAt.current);
       return;
     }
@@ -112,7 +461,7 @@ function ScrollCameraRig({
     smoothedProgress.current = THREE.MathUtils.damp(
       smoothedProgress.current,
       scrollProgressRef.current,
-      reducedMotion ? 20 : 5.2,
+      reducedMotion ? 20 : 4.8,
       dt
     );
 
@@ -122,17 +471,28 @@ function ScrollCameraRig({
     let swayY = 0;
     if (!paused && !reducedMotion) {
       const t = state.clock.elapsedTime;
-      swayX = Math.sin(t * 0.32) * 0.055 + state.pointer.x * 0.16;
-      swayY = Math.cos(t * 0.25) * 0.022 + state.pointer.y * 0.07;
+      swayX = Math.sin(t * 0.28) * 0.05 + state.pointer.x * 0.22;
+      swayY = Math.cos(t * 0.22) * 0.02 + state.pointer.y * 0.08;
     }
 
-    camera.position.x = THREE.MathUtils.damp(camera.position.x, sampled.position.x + swayX, 5.5, dt);
-    camera.position.y = THREE.MathUtils.damp(camera.position.y, sampled.position.y + swayY, 5.5, dt);
-    camera.position.z = THREE.MathUtils.damp(camera.position.z, sampled.position.z, 5.5, dt);
+    // Environment-aware corridor bounds: never clip outer walls (±7.45), arches (r=2.85), or ceiling (y=5.5)
+    const targetX = THREE.MathUtils.clamp(sampled.position.x + swayX, -4.3, 4.3);
+    const targetY = THREE.MathUtils.clamp(sampled.position.y + swayY, 1.35, 2.35);
 
-    currentLookAt.current.x = THREE.MathUtils.damp(currentLookAt.current.x, sampled.target.x, 5.5, dt);
-    currentLookAt.current.y = THREE.MathUtils.damp(currentLookAt.current.y, sampled.target.y, 5.5, dt);
-    currentLookAt.current.z = THREE.MathUtils.damp(currentLookAt.current.z, sampled.target.z, 5.5, dt);
+    if (wasAtelierRef.current) {
+      // Returning from Space 06 Private Atelier -> snap cleanly back into gallery spine
+      camera.position.set(targetX, targetY, sampled.position.z);
+      currentLookAt.current.copy(sampled.target);
+      wasAtelierRef.current = false;
+    } else {
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, targetX, 5.2, dt);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, targetY, 5.2, dt);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, sampled.position.z, 5.2, dt);
+
+      currentLookAt.current.x = THREE.MathUtils.damp(currentLookAt.current.x, sampled.target.x, 5.2, dt);
+      currentLookAt.current.y = THREE.MathUtils.damp(currentLookAt.current.y, sampled.target.y, 5.2, dt);
+      currentLookAt.current.z = THREE.MathUtils.damp(currentLookAt.current.z, sampled.target.z, 5.2, dt);
+    }
 
     camera.lookAt(currentLookAt.current);
   });
@@ -145,7 +505,7 @@ function HeroCenterpieceDisplay({
   paused,
   reducedMotion,
   position,
-  baseHeight = 1.05,
+  baseHeight = 1.84,
 }: {
   publishedHero: Hero3DAsset | null;
   paused: boolean;
@@ -154,14 +514,15 @@ function HeroCenterpieceDisplay({
   baseHeight?: number;
 }) {
   const groupRef = useRef<THREE.Group>(null);
-  const baseRotRad = ((publishedHero?.rotation_y_deg ?? 8) * Math.PI) / 180;
+  const baseRotRad = ((publishedHero?.rotation_y_deg ?? 6) * Math.PI) / 180;
 
   useFrame((_state, delta) => {
     if (!groupRef.current || paused || reducedMotion) return;
-    groupRef.current.rotation.y += Math.min(delta, 0.05) * 0.12;
+    groupRef.current.rotation.y += Math.min(delta, 0.05) * 0.1;
   });
 
-  const heroUrl = publishedHero?.model_url || '/models/showroom/Corset.glb';
+  // High-detail sculpted flagship couture figure as default; seamlessly replaced by published AI 3D Hero!
+  const heroUrl = publishedHero?.model_url || '/models/boutique/flagship_couture_figure.glb';
   const targetH = baseHeight * Number(publishedHero?.scale_multiplier ?? 1);
   const elevOffset = Number(publishedHero?.elevation_offset ?? 0);
 
@@ -171,7 +532,7 @@ function HeroCenterpieceDisplay({
       position={[position[0], position[1] + elevOffset, position[2]]}
       rotation={[0, baseRotRad, 0]}
     >
-      <NormalizedGLTFModel url={heroUrl} targetHeight={targetH} envMapIntensity={1.25} />
+      <NormalizedGLTFModel url={heroUrl} targetHeight={targetH} envMapIntensity={1.28} />
     </group>
   );
 }
@@ -180,11 +541,11 @@ function WorldLoadingScreen() {
   const { active, progress } = useProgress();
   if (!active) return null;
   return (
-    <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-canvas/88 backdrop-blur-sm transition-opacity duration-300">
+    <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-canvas/90 backdrop-blur-sm transition-opacity duration-300">
       <p className="text-[10px] uppercase tracking-widecaps text-accent mb-2">
         Entering Flagship 3D Boutique
       </p>
-      <p className="font-display text-2xl text-ink mb-4">Preparing Architecture & Garments</p>
+      <p className="font-display text-2xl text-ink mb-4">Preparing Architecture &amp; Couture</p>
       <div className="w-56 h-[2px] bg-hairline overflow-hidden">
         <div
           className="h-full bg-ink transition-all duration-200"
@@ -211,11 +572,13 @@ export interface VirtualBoutiqueWorldProps {
 }
 
 /**
- * Complete Connected Scroll-Driven 3D Virtual Fashion Boutique:
- * - Zone 1: Grand Flagship Entrance & Published AI 3D Hero Atrium
- * - Zone 2: Main Fashion Showroom (sculpted mannequins, racks, mirrors, travertine consoles + live DB products)
- * - Zone 3: Dynamic Collection Pavilions (adapts to admin-created collections)
- * - Zone 4: Brand Story, Fashion Campaign & Lookbook Salon
+ * Next-Generation Connected 3D Luxury Fashion Destination:
+ *   Space 01: Grand Entrance Atrium & Published AI 3D Hero Stage (z: +8.5 to -6.5)
+ *   Space 02: Main Flagship Showroom with Live Database Products & Couture Displays (z: -6.5 to -23.5)
+ *   Space 03: Sunlit New Arrivals Rotunda & Interactive Virtual Fashion Show (z: -23.5 to -35.8)
+ *   Space 04: Dynamic Art-Directed Collection Galleries (z: -35.8 to -53.6)
+ *   Space 05: Editorial Campaign Apse & Maison Salon (z: -53.6 to -67.5)
+ *   Space 06: Private Product Presentation Atelier (x: 26, z: -15 — seamless camera entry)
  */
 export function VirtualBoutiqueWorld({
   settings,
@@ -238,12 +601,15 @@ export function VirtualBoutiqueWorld({
   const scrollProgressRef = useRef(0);
 
   const [scrollPercent, setScrollPercent] = useState(0);
-  const [maxReachedProgress, setMaxReachedProgress] = useState(0.25);
+  const [maxReachedProgress, setMaxReachedProgress] = useState(0.32);
   const [activeZone, setActiveZone] = useState<BoutiqueWaypoint>(BOUTIQUE_WAYPOINTS[0]);
   const [paused, setPaused] = useState(false);
   const [focusOverride, setFocusOverride] = useState<FocusOverride | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [atelierYaw, setAtelierYaw] = useState(0);
   const [activeCollection, setActiveCollection] = useState<Collection | null>(null);
+  const [activeShowLook, setActiveShowLook] = useState<FashionShowLook | null>(null);
+  const [showDetailAngle, setShowDetailAngle] = useState(false);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [subscribing, setSubscribing] = useState(false);
 
@@ -252,7 +618,7 @@ export function VirtualBoutiqueWorld({
     [worldConfig?.ambient_lighting_preset]
   );
 
-  // Curated products displayed physically in Zone 2 Showroom (real DB products only!)
+  // Curated live DB products displayed physically in Space 02 Showroom
   const showroomProducts = useMemo(() => {
     const curatedIds = worldConfig?.featured_product_ids || [];
     const byId = new Map(allProducts.map((p) => [p.id, p]));
@@ -269,7 +635,13 @@ export function VirtualBoutiqueWorld({
     return picked.slice(0, 6);
   }, [allProducts, featuredProducts, worldConfig?.featured_product_ids]);
 
-  // Order collections by admin-configured display order when present
+  // Live DB New Arrivals displayed around Space 03 Rotunda Crescent
+  const rotundaNewArrivals = useMemo(() => {
+    const tagged = allProducts.filter((p) => p.is_new_arrival);
+    return (tagged.length > 0 ? tagged : allProducts).slice(0, 4);
+  }, [allProducts]);
+
+  // Order collections by admin-configured display order
   const orderedCollections = useMemo(() => {
     const orderIds = worldConfig?.collection_display_order || [];
     if (orderIds.length === 0) return collections;
@@ -281,23 +653,33 @@ export function VirtualBoutiqueWorld({
     });
   }, [collections, worldConfig?.collection_display_order]);
 
-  // Progressive preloading of deeper boutique GLB assets after mount
+  // Progressive preloading of deeper flagship GLBs after initial Entrance renders
   useEffect(() => {
     const timer = window.setTimeout(() => {
       [
         '/models/boutique/couture_mannequin_coat.glb',
         '/models/boutique/couture_mannequin_dress.glb',
+        '/models/boutique/couture_mannequin_street.glb',
+        '/models/boutique/fashion_model_denim_tailored.glb',
         '/models/boutique/boutique_garment_rack.glb',
         '/models/boutique/arched_atelier_mirror.glb',
         '/models/boutique/travertine_display_table.glb',
         '/models/boutique/boutique_shelving_unit.glb',
+        '/models/boutique/atelier_lounge_sofa.glb',
       ].forEach((p) => useGLTF.preload(p));
-      setMaxReachedProgress((prev) => Math.max(prev, 0.45));
-    }, 650);
+      setMaxReachedProgress((prev) => Math.max(prev, 0.58));
+    }, 550);
     return () => window.clearTimeout(timer);
   }, []);
 
-  // Scroll listener mapping page scroll smoothly to the 3D architectural camera path
+  const clearFocus = useCallback(() => {
+    setFocusOverride(null);
+    setActiveCollection(null);
+    setActiveShowLook(null);
+    setShowDetailAngle(false);
+  }, []);
+
+  // Scroll listener mapping scroll position smoothly onto the 5-space architectural camera spine
   useEffect(() => {
     const handleScroll = () => {
       const el = containerRef.current;
@@ -306,10 +688,8 @@ export function VirtualBoutiqueWorld({
       const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
       const raw = clampProgress(-rect.top / scrollable);
 
-      // Exit focused inspection when the user intentionally scrolls away
-      if (Math.abs(raw - scrollProgressRef.current) > 0.012) {
-        setFocusOverride(null);
-        setActiveCollection(null);
+      if (Math.abs(raw - scrollProgressRef.current) > 0.012 && !selectedProduct) {
+        clearFocus();
       }
 
       scrollProgressRef.current = raw;
@@ -321,33 +701,62 @@ export function VirtualBoutiqueWorld({
     window.addEventListener('scroll', handleScroll, { passive: true });
     handleScroll();
     return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+  }, [clearFocus, selectedProduct]);
 
-  const jumpToWaypoint = useCallback((waypoint: BoutiqueWaypoint) => {
-    setFocusOverride(null);
+  const jumpToWaypoint = useCallback(
+    (waypoint: BoutiqueWaypoint) => {
+      clearFocus();
+      setSelectedProduct(null);
+      const el = containerRef.current;
+      if (!el) return;
+      const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
+      const docTop = window.scrollY + el.getBoundingClientRect().top;
+      const targetTop = Math.max(0, docTop + waypoint.scrollProgress * scrollable);
+      window.scrollTo({
+        top: targetTop,
+        behavior: reducedMotion ? 'auto' : 'smooth',
+      });
+    },
+    [clearFocus, reducedMotion]
+  );
+
+  // Keyboard navigation across spaces (1-5 keys, ArrowUp/Down, Escape)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.key === 'Escape') {
+        setSelectedProduct(null);
+        clearFocus();
+        return;
+      }
+      const num = Number(e.key);
+      if (num >= 1 && num <= BOUTIQUE_WAYPOINTS.length) {
+        jumpToWaypoint(BOUTIQUE_WAYPOINTS[num - 1]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [clearFocus, jumpToWaypoint]);
+
+  // Select any live product in 3D -> enter Space 06 Private Product Presentation Atelier + open shopping drawer
+  const handleSelectProductIn3D = useCallback((product: Product) => {
     setActiveCollection(null);
-    const el = containerRef.current;
-    if (!el) return;
-    const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
-    const targetTop = el.offsetTop + waypoint.scrollProgress * scrollable;
-    window.scrollTo({
-      top: targetTop,
-      behavior: reducedMotion ? 'auto' : 'smooth',
-    });
-  }, [reducedMotion]);
-
-  const handleSelectProductIn3D = useCallback((product: Product, worldPos: [number, number, number]) => {
-    const signX = worldPos[0] >= 0 ? -1 : 1;
-    setFocusOverride({
-      cameraPosition: [worldPos[0] + signX * 1.45, 1.48, worldPos[2] + 1.85],
-      lookAt: [worldPos[0], 1.25, worldPos[2]],
-      label: product.name,
-    });
+    setActiveShowLook(null);
+    setAtelierYaw(0);
     setSelectedProduct(product);
+    setFocusOverride({
+      cameraPosition: PRODUCT_ATELIER_CAMERA.position,
+      lookAt: PRODUCT_ATELIER_CAMERA.lookAt,
+      label: product.name,
+      isAtelier: true,
+    });
   }, []);
 
   const handleSelectCollectionIn3D = useCallback(
     (collection: Collection, camPos: [number, number, number], target: [number, number, number]) => {
+      setActiveShowLook(null);
       setActiveCollection(collection);
       setFocusOverride({
         cameraPosition: camPos,
@@ -358,12 +767,33 @@ export function VirtualBoutiqueWorld({
     []
   );
 
-  // Resolve real database copy cleanly (zero fake hardcoded brand stories)
+  const handleSelectFashionLook = useCallback((look: FashionShowLook, detailMode = false) => {
+    setActiveCollection(null);
+    setActiveShowLook(look);
+    setShowDetailAngle(detailMode);
+    setFocusOverride({
+      cameraPosition: detailMode ? look.detailCameraPosition : look.cameraPosition,
+      lookAt: detailMode ? look.detailLookAt : look.lookAt,
+      label: `${look.index} · ${look.title}`,
+    });
+  }, []);
+
+  const handleFocusCampaign = useCallback(
+    (label: string, camPos: [number, number, number], target: [number, number, number]) => {
+      setActiveCollection(null);
+      setActiveShowLook(null);
+      setFocusOverride({ cameraPosition: camPos, lookAt: target, label });
+    },
+    []
+  );
+
+  // Resolve real database copy cleanly (zero hardcoded fake business info)
   const heroSection = sections.find((s) => s.section_type === 'hero');
   const brandStorySection = sections.find(
     (s) => s.section_type === 'brand_story' || s.section_type === 'brand_intro'
   );
 
+  const brandName = settings?.brand_name?.trim() || 'ATELIER';
   const entranceTitle =
     worldConfig?.entrance_headline?.trim() ||
     heroSection?.title?.trim() ||
@@ -381,30 +811,39 @@ export function VirtualBoutiqueWorld({
   const entranceCtaLink =
     worldConfig?.entrance_cta_link?.trim() || heroSection?.cta_link?.trim() || '/shop';
 
-  const showroomTitle = worldConfig?.showroom_title?.trim() || 'Main Fashion Showroom';
+  const showroomTitle = worldConfig?.showroom_title?.trim() || 'Main Flagship Showroom';
   const showroomDescription =
     worldConfig?.showroom_description?.trim() ||
-    'Explore live garments directly on boutique pedestals. Click any piece to inspect sizing, availability, and order with Cash on Delivery.';
+    'Explore live garments on honed marble pedestals. Click any piece to enter the Private Atelier for 3D inspection, sizing, and Cash on Delivery checkout.';
 
   const editorialTitle =
     worldConfig?.editorial_title?.trim() ||
     brandStorySection?.title?.trim() ||
-    (settings?.brand_name ? `The House of ${settings.brand_name}` : 'Maison & Lookbook Salon');
+    (settings?.brand_name ? `The House of ${settings.brand_name}` : 'Maison & Campaign Salon');
   const editorialSubtitle =
-    worldConfig?.editorial_subtitle?.trim() || brandStorySection?.subtitle?.trim() || 'Editorial Salon';
+    worldConfig?.editorial_subtitle?.trim() || brandStorySection?.subtitle?.trim() || 'Editorial Apse';
   const editorialStory =
     worldConfig?.editorial_story?.trim() ||
     brandStorySection?.description?.trim() ||
     settings?.brand_description?.trim() ||
     '';
 
+  // Space 02 Showroom live product pedestal coordinates (cleanly framing central walkway)
   const showroomSlots: Array<{ pos: [number, number, number]; rotY: number }> = [
-    { pos: [-1.58, 0, -8.8], rotY: 0.36 },
-    { pos: [1.58, 0, -8.8], rotY: -0.36 },
-    { pos: [-1.72, 0, -13.1], rotY: 0.28 },
-    { pos: [1.72, 0, -13.1], rotY: -0.28 },
-    { pos: [-1.52, 0, -16.9], rotY: 0.24 },
-    { pos: [1.52, 0, -16.9], rotY: -0.24 },
+    { pos: [-2.18, 0, -10.8], rotY: 0.34 },
+    { pos: [2.18, 0, -10.8], rotY: -0.34 },
+    { pos: [-2.25, 0, -14.8], rotY: 0.28 },
+    { pos: [2.25, 0, -14.8], rotY: -0.28 },
+    { pos: [-2.18, 0, -18.8], rotY: 0.25 },
+    { pos: [2.18, 0, -18.8], rotY: -0.25 },
+  ];
+
+  // Space 03 New Arrivals Rotunda perimeter pedestal slots
+  const rotundaProductSlots: Array<{ pos: [number, number, number]; rotY: number }> = [
+    { pos: [-3.45, 0, -26.8], rotY: 0.52 },
+    { pos: [3.45, 0, -26.8], rotY: -0.52 },
+    { pos: [-3.65, 0, -32.6], rotY: 0.42 },
+    { pos: [3.65, 0, -32.6], rotY: -0.42 },
   ];
 
   const relatedToSelected = useMemo(() => {
@@ -448,18 +887,20 @@ export function VirtualBoutiqueWorld({
   }
 
   const hudSurface = atmosphere.isDarkTheme
-    ? 'bg-ink/78 text-canvas border-canvas/15'
-    : 'bg-canvas/84 text-ink border-hairline';
+    ? 'bg-ink/86 text-canvas border-canvas/15'
+    : 'bg-canvas/90 text-ink border-hairline';
   const hudMuted = atmosphere.isDarkTheme ? 'text-canvas/70' : 'text-muted';
 
   const heroInEntrance = !publishedHero || publishedHero.placement_zone === 'entrance_centerpiece';
   const heroInShowroom = publishedHero?.placement_zone === 'showroom_rotunda';
   const heroInCollections = publishedHero?.placement_zone === 'collection_focal';
 
+  const selectedProductPrimaryImg = selectedProduct ? getPrimaryImage(selectedProduct) : null;
+
   return (
     <>
-      {/* Continuous 440vh Scroll Track driving the sticky full-viewport 3D Virtual Boutique */}
-      <div ref={containerRef} className="relative w-full h-[440vh]">
+      {/* Continuous 520vh Scroll Track driving the full-viewport 5-Space Connected 3D Fashion World */}
+      <div ref={containerRef} className="relative w-full h-[520vh]">
         <div className="sticky top-16 lg:top-20 h-[calc(100dvh-4rem)] lg:h-[calc(100dvh-5rem)] w-full overflow-hidden select-none">
           <WorldLoadingScreen />
 
@@ -479,7 +920,7 @@ export function VirtualBoutiqueWorld({
             <Canvas
               shadows={!lowPower ? 'percentage' : true}
               dpr={lowPower ? [1, 1.35] : [1, 2]}
-              camera={{ position: [0.15, 1.56, 4.35], fov: 40, near: 0.1, far: 60 }}
+              camera={{ position: [0.0, 1.72, 6.45], fov: 40, near: 0.1, far: 95 }}
               gl={{
                 antialias: true,
                 powerPreference: 'high-performance',
@@ -497,236 +938,223 @@ export function VirtualBoutiqueWorld({
                 />
               </Suspense>
 
-              {/* Master Architectural Lighting synced with Admin Atmosphere Preset */}
-              <ambientLight intensity={atmosphere.ambientIntensity} color={atmosphere.ambientColor} />
-
-              {/* Primary warm gallery skylight */}
-              <directionalLight
-                position={[3.2, 5.2, 4.0]}
-                intensity={atmosphere.keyIntensity}
-                color={atmosphere.keyColor}
-                castShadow
-                shadow-mapSize={lowPower ? [1024, 1024] : [2048, 2048]}
-                shadow-camera-near={0.5}
-                shadow-camera-far={22}
-                shadow-camera-left={-6}
-                shadow-camera-right={6}
-                shadow-camera-top={6}
-                shadow-camera-bottom={-6}
-                shadow-bias={-0.0003}
-                shadow-normalBias={0.025}
+              <DynamicGalleryLights
+                atmosphere={atmosphere}
+                activeShowLook={activeShowLook}
+                paused={paused}
+                reducedMotion={reducedMotion}
+                lowPower={lowPower}
               />
 
-              {/* Cool gallery rim light for garment silhouette separation */}
-              <directionalLight
-                position={[-4.0, 3.6, -18.0]}
-                intensity={atmosphere.rimIntensity}
-                color={atmosphere.rimColor}
-              />
-
-              {/* Zone-targeted Museum Spotlights */}
-              <spotLight
-                position={[0, 3.9, 0.4]}
-                angle={0.48}
-                penumbra={0.85}
-                intensity={atmosphere.spotIntensity}
-                distance={9}
-                decay={2}
-                color={atmosphere.spotColor}
-              />
-              <spotLight
-                position={[0, 4.1, -11.5]}
-                angle={0.56}
-                penumbra={0.85}
-                intensity={atmosphere.spotIntensity * 0.95}
-                distance={14}
-                decay={2}
-                color={atmosphere.spotColor}
-              />
-              <spotLight
-                position={[0, 4.1, -25.2]}
-                angle={0.58}
-                penumbra={0.85}
-                intensity={atmosphere.spotIntensity * 0.9}
-                distance={14}
-                decay={2}
-                color={atmosphere.spotColor}
-              />
-              <spotLight
-                position={[0, 4.0, -37.5]}
-                angle={0.62}
-                penumbra={0.85}
-                intensity={atmosphere.spotIntensity * 0.85}
-                distance={14}
-                decay={2}
-                color={atmosphere.spotColor}
-              />
-
-              {/* One Continuous Connected Flagship Architectural Building */}
+              {/* Continuous 5-Space Flagship Luxury Architecture (z: +10 to -68) */}
               <Suspense fallback={null}>
-                <BoutiqueArchitecture isDarkTheme={atmosphere.isDarkTheme} />
+                <BoutiqueArchitecture
+                  isDarkTheme={atmosphere.isDarkTheme}
+                  brandName={brandName}
+                  entranceSubtitle={entranceSubtitle || 'VIRTUAL FLAGSHIP'}
+                />
 
                 {/* ========================================================= */}
-                {/* ZONE 1: GRAND ENTRANCE & AI 3D HERO ATRIUM (z: +4 to -4) */}
+                {/* SPACE 01: GRAND ENTRANCE ATRIUM & AI 3D HERO STAGE        */}
                 {/* ========================================================= */}
                 <HeroCenterpieceDisplay
                   publishedHero={heroInEntrance ? publishedHero : null}
                   paused={paused}
                   reducedMotion={reducedMotion}
-                  position={[0, 0.76, -0.2]}
-                  baseHeight={1.08}
+                  position={[0, 0.62, -0.4]}
+                  baseHeight={1.84}
                 />
 
                 <NormalizedGLTFModel
-                  url="/models/showroom/modern_ceiling_lamp_01.glb"
-                  targetHeight={0.72}
-                  position={[0, 4.46, -0.2]}
+                  url="/models/boutique/sculptural_chandelier.glb"
+                  targetHeight={1.38}
+                  position={[0, 5.5, -0.4]}
                   alignTop
                   castShadow={false}
                 />
 
-                {/* Left Curated Entrance Accessories Plinth */}
-                <NormalizedGLTFModel
-                  url="/models/showroom/MaterialsVariantsShoe.glb"
-                  targetMaxExtent={0.34}
-                  position={[-1.92, 0.58, 0.42]}
-                  rotation={[0, 0.55, 0]}
+                {/* Entrance Flanking Living Campaign Models on Sculpted Marble Podiums */}
+                <LivingFashionFigure
+                  url="/models/boutique/fashion_model_runway_leather.glb"
+                  targetHeight={1.80}
+                  position={[-3.75, 0.24, -1.9]}
+                  rotationY={0.42}
+                  phase={0.5}
+                  paused={paused}
+                  reducedMotion={reducedMotion}
                 />
-                <NormalizedGLTFModel
-                  url="/models/showroom/SunglassesKhronos.glb"
-                  targetMaxExtent={0.2}
-                  position={[-1.68, 0.58, 0.54]}
-                  rotation={[0, -0.4, 0]}
-                />
-                <NormalizedGLTFModel
-                  url="/models/showroom/marble_bust_01.glb"
-                  targetHeight={0.58}
-                  position={[-2.35, 0.98, -1.65]}
-                  rotation={[0, 0.42, 0]}
+                <LivingFashionFigure
+                  url="/models/boutique/fashion_model_silk_evening.glb"
+                  targetHeight={1.80}
+                  position={[3.75, 0.24, -1.9]}
+                  rotationY={-0.42}
+                  phase={2.1}
+                  paused={paused}
+                  reducedMotion={reducedMotion}
                 />
 
-                {/* Right Entrance Velvet Salon */}
+                {/* Entrance Sculptural Salon Accents */}
                 <NormalizedGLTFModel
                   url="/models/showroom/SheenChair.glb"
                   targetHeight={0.86}
-                  position={[2.05, 0, -0.25]}
-                  rotation={[0, -0.68, 0]}
+                  position={[4.65, 0, 1.35]}
+                  rotation={[0, -0.85, 0]}
                   materialTintOverrides={CHAIR_TINT}
                 />
                 <NormalizedGLTFModel
                   url="/models/showroom/potted_plant_02.glb"
-                  targetHeight={1.24}
-                  position={[2.68, 0, -1.85]}
-                  rotation={[0, -0.45, 0]}
+                  targetHeight={1.48}
+                  position={[-5.35, 0, 1.55]}
+                  rotation={[0, 0.45, 0]}
+                />
+                <NormalizedGLTFModel
+                  url="/models/showroom/potted_plant_02.glb"
+                  targetHeight={1.48}
+                  position={[5.35, 0, -4.45]}
+                  rotation={[0, -0.55, 0]}
+                />
+                <NormalizedGLTFModel
+                  url="/models/showroom/marble_bust_01.glb"
+                  targetHeight={0.62}
+                  position={[-5.65, 0.94, -4.25]}
+                  rotation={[0, 0.55, 0]}
                 />
 
                 <ContactShadows
-                  position={[0, 0.004, -0.3]}
+                  position={[0, 0.006, -0.4]}
                   opacity={atmosphere.isDarkTheme ? 0.55 : 0.36}
-                  scale={8.5}
+                  scale={11.0}
                   blur={2.1}
                   far={2.8}
                   resolution={lowPower ? 256 : 512}
-                  color="#1E1A16"
+                  color="#1A1612"
                 />
 
                 {/* ========================================================= */}
-                {/* ZONE 2: MAIN FASHION SHOWROOM (z: -6 to -18.5)           */}
+                {/* SPACE 02: MAIN FLAGSHIP SHOWROOM (z: -6.5 to -23.5)       */}
                 {/* ========================================================= */}
-                {(worldConfig?.showroom_enabled ?? true) && maxReachedProgress >= 0.15 && (
+                {(worldConfig?.showroom_enabled ?? true) && maxReachedProgress >= 0.12 && (
                   <group>
-                    {/* Sculpted Couture Wool Overcoat & Pleated Silk Dress Mannequins */}
-                    <NormalizedGLTFModel
+                    {/* Tailored Couture Figures on Showroom Side Podiums */}
+                    <LivingFashionFigure
                       url="/models/boutique/couture_mannequin_coat.glb"
-                      targetHeight={1.74}
-                      position={[-2.45, 0.26, -10.8]}
-                      rotation={[0, 0.34, 0]}
+                      targetHeight={1.76}
+                      position={[-3.85, 0.22, -14.8]}
+                      rotationY={0.42}
+                      phase={1.0}
+                      paused={paused}
+                      reducedMotion={reducedMotion}
                     />
-                    <NormalizedGLTFModel
+                    <LivingFashionFigure
                       url="/models/boutique/couture_mannequin_dress.glb"
-                      targetHeight={1.74}
-                      position={[2.45, 0.26, -10.8]}
-                      rotation={[0, -0.34, 0]}
+                      targetHeight={1.76}
+                      position={[3.85, 0.22, -14.8]}
+                      rotationY={-0.42}
+                      phase={2.6}
+                      paused={paused}
+                      reducedMotion={reducedMotion}
                     />
-
-                    {/* Luxury Brushed-Brass Garment Racks with Draped Atelier Garments */}
-                    <NormalizedGLTFModel
-                      url="/models/boutique/boutique_garment_rack.glb"
-                      targetHeight={1.72}
-                      position={[-4.22, 0, -9.2]}
-                      rotation={[0, Math.PI / 2, 0]}
-                    />
-                    <NormalizedGLTFModel
-                      url="/models/boutique/boutique_garment_rack.glb"
-                      targetHeight={1.72}
-                      position={[4.22, 0, -9.2]}
-                      rotation={[0, -Math.PI / 2, 0]}
-                    />
-                    <NormalizedGLTFModel
-                      url="/models/boutique/boutique_garment_rack.glb"
-                      targetHeight={1.72}
-                      position={[-4.22, 0, -15.8]}
-                      rotation={[0, Math.PI / 2, 0]}
-                    />
-
-                    {/* Architectural Walnut & Brass Wall Shelving */}
-                    <NormalizedGLTFModel
-                      url="/models/boutique/boutique_shelving_unit.glb"
-                      targetHeight={2.28}
-                      position={[-4.65, 0, -12.6]}
-                      rotation={[0, Math.PI / 2, 0]}
-                    />
-
-                    {/* Parisian Full-Length Arched Gilded Boutique Mirror */}
-                    <NormalizedGLTFModel
-                      url="/models/boutique/arched_atelier_mirror.glb"
-                      targetHeight={2.05}
-                      position={[4.15, 0, -14.8]}
-                      rotation={[0, -Math.PI * 0.65, 0]}
-                    />
-
-                    {/* Center Fluted Travertine Display Console with Folded Knitwear + Footwear */}
-                    <NormalizedGLTFModel
-                      url="/models/boutique/travertine_display_table.glb"
-                      targetHeight={1.04}
-                      position={[0, 0, -14.2]}
-                      rotation={[0, 0, 0]}
-                    />
-                    <NormalizedGLTFModel
-                      url="/models/showroom/MaterialsVariantsShoe.glb"
-                      targetMaxExtent={0.3}
-                      position={[0.42, 0.82, -14.18]}
-                      rotation={[0, -0.45, 0]}
-                    />
-
-                    {/* Overhead Showroom Architectural Pendants */}
-                    <NormalizedGLTFModel
-                      url="/models/showroom/modern_ceiling_lamp_01.glb"
-                      targetHeight={0.72}
-                      position={[0, 4.46, -10.8]}
-                      alignTop
-                      castShadow={false}
-                    />
-                    <NormalizedGLTFModel
-                      url="/models/showroom/modern_ceiling_lamp_01.glb"
-                      targetHeight={0.72}
-                      position={[0, 4.46, -14.8]}
-                      alignTop
-                      castShadow={false}
-                    />
-
-                    {/* If admin assigned the published 3D Hero to the Showroom Rotunda */}
-                    {heroInShowroom && publishedHero && (
+                    {heroInShowroom && publishedHero ? (
                       <HeroCenterpieceDisplay
                         publishedHero={publishedHero}
                         paused={paused}
                         reducedMotion={reducedMotion}
-                        position={[0, 0.82, -11.4]}
-                        baseHeight={1.1}
+                        position={[0, 0.24, -20.4]}
+                        baseHeight={1.75}
+                      />
+                    ) : (
+                      <LivingFashionFigure
+                        url="/models/boutique/couture_mannequin_street.glb"
+                        targetHeight={1.76}
+                        position={[0, 0.24, -20.4]}
+                        rotationY={0.12}
+                        phase={3.8}
+                        paused={paused}
+                        reducedMotion={reducedMotion}
                       />
                     )}
 
-                    {/* Dynamic Live Database Products Mounted Directly on Showroom Plinths */}
+                    {/* Brushed-Brass Garment Racks with Gently Swaying Draped Atelier Garments */}
+                    <LivingGarmentRack
+                      position={[-6.05, 0, -10.5]}
+                      rotationY={Math.PI / 2}
+                      phase={0.2}
+                      paused={paused}
+                      reducedMotion={reducedMotion}
+                    />
+                    <LivingGarmentRack
+                      position={[6.05, 0, -10.5]}
+                      rotationY={-Math.PI / 2}
+                      phase={1.4}
+                      paused={paused}
+                      reducedMotion={reducedMotion}
+                    />
+                    <LivingGarmentRack
+                      position={[-6.05, 0, -19.2]}
+                      rotationY={Math.PI / 2}
+                      phase={2.5}
+                      paused={paused}
+                      reducedMotion={reducedMotion}
+                    />
+
+                    {/* Architectural Walnut & Brass Wall Shelving Vitrines */}
+                    <NormalizedGLTFModel
+                      url="/models/boutique/boutique_shelving_unit.glb"
+                      targetHeight={2.38}
+                      position={[-6.55, 0, -14.8]}
+                      rotation={[0, Math.PI / 2, 0]}
+                    />
+                    <NormalizedGLTFModel
+                      url="/models/boutique/boutique_shelving_unit.glb"
+                      targetHeight={2.38}
+                      position={[6.55, 0, -14.8]}
+                      rotation={[0, -Math.PI / 2, 0]}
+                    />
+
+                    {/* Parisian Full-Length Arched Gilded Standing Mirror */}
+                    <NormalizedGLTFModel
+                      url="/models/boutique/arched_atelier_mirror.glb"
+                      targetHeight={2.32}
+                      position={[5.85, 0, -19.2]}
+                      rotation={[0, -Math.PI * 0.65, 0]}
+                    />
+
+                    {/* Central Fluted Travertine Flagship Island Console + Curated Accessories */}
+                    <NormalizedGLTFModel
+                      url="/models/boutique/travertine_display_table.glb"
+                      targetHeight={1.06}
+                      position={[0, 0, -14.8]}
+                    />
+                    <NormalizedGLTFModel
+                      url="/models/showroom/MaterialsVariantsShoe.glb"
+                      targetMaxExtent={0.32}
+                      position={[0.48, 0.84, -14.78]}
+                      rotation={[0, -0.45, 0]}
+                    />
+                    <NormalizedGLTFModel
+                      url="/models/showroom/SunglassesKhronos.glb"
+                      targetMaxExtent={0.22}
+                      position={[-0.46, 0.84, -14.66]}
+                      rotation={[0, 0.35, 0]}
+                    />
+
+                    {/* Overhead Sculptural Pendants */}
+                    <NormalizedGLTFModel
+                      url="/models/showroom/modern_ceiling_lamp_01.glb"
+                      targetHeight={0.78}
+                      position={[0, 5.45, -11.4]}
+                      alignTop
+                      castShadow={false}
+                    />
+                    <NormalizedGLTFModel
+                      url="/models/showroom/modern_ceiling_lamp_01.glb"
+                      targetHeight={0.78}
+                      position={[0, 5.45, -18.2]}
+                      alignTop
+                      castShadow={false}
+                    />
+
+                    {/* Live Database Products Mounted Directly on Showroom Marble Pedestals */}
                     {showroomProducts.map((product, idx) => {
                       const slot = showroomSlots[idx];
                       if (!slot) return null;
@@ -746,37 +1174,80 @@ export function VirtualBoutiqueWorld({
                 )}
 
                 {/* ========================================================= */}
-                {/* ZONE 3: DYNAMIC COLLECTION PAVILIONS (z: -20 to -30.5)   */}
+                {/* SPACE 03: VIRTUAL FASHION SHOW & NEW ARRIVALS ROTUNDA     */}
                 {/* ========================================================= */}
-                {(worldConfig?.collections_wing_enabled ?? true) && maxReachedProgress >= 0.35 && (
+                {maxReachedProgress >= 0.3 && (
                   <group>
-                    {/* Rotunda Centerpiece (Published AI Hero if assigned here, or sculpted dress couture) */}
+                    {/* Interactive 3-Model Luxury Virtual Fashion Show Cast on Stepped Exhibition Dais */}
+                    {VIRTUAL_FASHION_SHOW_LOOKS.map((look, idx) => (
+                      <LivingFashionFigure
+                        key={look.id}
+                        url={look.modelUrl}
+                        targetHeight={look.height}
+                        position={look.position}
+                        rotationY={look.rotationY}
+                        phase={idx * 1.65}
+                        paused={paused}
+                        reducedMotion={reducedMotion}
+                        envMapIntensity={activeShowLook?.id === look.id ? 1.42 : 1.24}
+                        onClick={() => handleSelectFashionLook(look, false)}
+                      />
+                    ))}
+
+                    {/* Live Database New Arrivals Framing the Sunlit Rotunda Crescent */}
+                    {rotundaNewArrivals.map((product, idx) => {
+                      const slot = rotundaProductSlots[idx];
+                      if (!slot) return null;
+                      return (
+                        <ProductDisplayPlinth
+                          key={`rotunda-${product.id}`}
+                          product={product}
+                          position={slot.pos}
+                          rotationY={slot.rotY}
+                          currencySymbol={currencySymbol}
+                          isSelected={selectedProduct?.id === product.id}
+                          darkPedestal
+                          onSelect={handleSelectProductIn3D}
+                        />
+                      );
+                    })}
+                  </group>
+                )}
+
+                {/* ========================================================= */}
+                {/* SPACE 04: DYNAMIC COLLECTION GALLERIES (z: -35.8..-53.6)  */}
+                {/* ========================================================= */}
+                {(worldConfig?.collections_wing_enabled ?? true) && maxReachedProgress >= 0.52 && (
+                  <group>
                     {heroInCollections && publishedHero ? (
                       <HeroCenterpieceDisplay
                         publishedHero={publishedHero}
                         paused={paused}
                         reducedMotion={reducedMotion}
-                        position={[0, 0.42, -25.4]}
-                        baseHeight={1.25}
+                        position={[0, 0.36, -45.2]}
+                        baseHeight={1.82}
                       />
                     ) : (
-                      <NormalizedGLTFModel
-                        url="/models/boutique/couture_mannequin_coat.glb"
-                        targetHeight={1.76}
-                        position={[0, 0.42, -25.4]}
-                        rotation={[0, 0.2, 0]}
+                      <LivingFashionFigure
+                        url="/models/boutique/flagship_couture_figure.glb"
+                        targetHeight={1.84}
+                        position={[0, 0.36, -45.2]}
+                        rotationY={0.18}
+                        phase={0.9}
+                        paused={paused}
+                        reducedMotion={reducedMotion}
                       />
                     )}
 
                     <NormalizedGLTFModel
-                      url="/models/showroom/modern_ceiling_lamp_01.glb"
-                      targetHeight={0.72}
-                      position={[0, 4.46, -25.4]}
+                      url="/models/boutique/sculptural_chandelier.glb"
+                      targetHeight={1.26}
+                      position={[0, 5.48, -45.2]}
                       alignTop
                       castShadow={false}
                     />
 
-                    {/* Live Collections Configured by Admin */}
+                    {/* Live Database Collections Rendered as Distinct Architectural Pavilions */}
                     <CollectionWings
                       collections={orderedCollections}
                       allProducts={allProducts}
@@ -790,50 +1261,64 @@ export function VirtualBoutiqueWorld({
                 )}
 
                 {/* ========================================================= */}
-                {/* ZONE 4: EDITORIAL & LOOKBOOK SALON (z: -32 to -42)       */}
+                {/* SPACE 05: EDITORIAL CAMPAIGN APSE & MAISON SALON          */}
                 {/* ========================================================= */}
-                {(worldConfig?.editorial_salon_enabled ?? true) && maxReachedProgress >= 0.6 && (
+                {(worldConfig?.editorial_salon_enabled ?? true) && maxReachedProgress >= 0.72 && (
                   <group>
-                    <EditorialLookbookGallery worldConfig={worldConfig} banners={banners} />
+                    <EditorialLookbookGallery
+                      worldConfig={worldConfig}
+                      banners={banners}
+                      onFocusCampaign={handleFocusCampaign}
+                    />
 
+                    {/* Parisian Ivory Bouclé Gallery Banquettes & Travertine Art Table */}
                     <NormalizedGLTFModel
-                      url="/models/showroom/SheenChair.glb"
+                      url="/models/boutique/atelier_lounge_sofa.glb"
                       targetHeight={0.86}
-                      position={[-2.2, 0, -37.6]}
-                      rotation={[0, 0.58, 0]}
-                      materialTintOverrides={CHAIR_TINT}
+                      position={[-2.95, 0, -59.8]}
+                      rotation={[0, 0.68, 0]}
                     />
                     <NormalizedGLTFModel
-                      url="/models/showroom/SheenChair.glb"
+                      url="/models/boutique/atelier_lounge_sofa.glb"
                       targetHeight={0.86}
-                      position={[2.2, 0, -37.6]}
-                      rotation={[0, -0.58, 0]}
-                      materialTintOverrides={CHAIR_TINT}
+                      position={[2.95, 0, -59.8]}
+                      rotation={[0, -0.68, 0]}
                     />
                     <NormalizedGLTFModel
                       url="/models/boutique/travertine_display_table.glb"
-                      targetHeight={0.86}
-                      position={[0, 0, -38.4]}
+                      targetHeight={0.84}
+                      position={[0, 0, -60.2]}
                     />
                     <NormalizedGLTFModel
                       url="/models/showroom/potted_plant_02.glb"
-                      targetHeight={1.32}
-                      position={[-3.85, 0, -35.8]}
+                      targetHeight={1.45}
+                      position={[-5.45, 0, -57.2]}
                     />
                     <NormalizedGLTFModel
                       url="/models/showroom/potted_plant_02.glb"
-                      targetHeight={1.32}
-                      position={[3.85, 0, -35.8]}
+                      targetHeight={1.45}
+                      position={[5.45, 0, -57.2]}
                     />
                     <NormalizedGLTFModel
-                      url="/models/showroom/modern_ceiling_lamp_01.glb"
-                      targetHeight={0.74}
-                      position={[0, 4.46, -37.8]}
+                      url="/models/boutique/sculptural_chandelier.glb"
+                      targetHeight={1.32}
+                      position={[0, 5.48, -60.2]}
                       alignTop
                       castShadow={false}
                     />
                   </group>
                 )}
+
+                {/* ========================================================= */}
+                {/* SPACE 06: PRIVATE PRODUCT PRESENTATION ATELIER (x: 26)    */}
+                {/* ========================================================= */}
+                <ProductPresentationStage
+                  product={selectedProduct}
+                  activeImageUrl={selectedProductPrimaryImg}
+                  isDarkTheme={atmosphere.isDarkTheme}
+                  paused={paused}
+                  manualYaw={atelierYaw}
+                />
               </Suspense>
 
               <ScrollCameraRig
@@ -846,83 +1331,92 @@ export function VirtualBoutiqueWorld({
           </WorldErrorBoundary>
 
           {/* =============================================================== */}
-          {/* TOP-LEFT ARCHITECTURAL COMPASS & ACTIVE ZONE INDICATOR          */}
+          {/* RESPONSIVE TOP HUD BAR (Zero overlap on 390px mobile & desktop) */}
           {/* =============================================================== */}
-          <div className="pointer-events-none absolute top-4 left-4 sm:top-6 sm:left-6 z-10 flex flex-col gap-2">
-            <div className={`pointer-events-auto border px-3.5 py-2 backdrop-blur-md ${hudSurface}`}>
-              <div className="flex items-center gap-2">
-                <Compass className="w-3.5 h-3.5 text-accent shrink-0" />
-                <span className="text-[10px] uppercase tracking-widecaps text-accent font-medium">
-                  {activeZone.index} · {activeZone.label}
-                </span>
-                <span className={`text-[10px] tabular-nums ${hudMuted}`}>({scrollPercent}%)</span>
+          <div className="pointer-events-none absolute top-3 inset-x-3 sm:top-6 sm:inset-x-6 z-10 flex items-start justify-between gap-2">
+            {/* Top-Left Architectural Compass */}
+            <div className="flex flex-col gap-2 min-w-0 max-w-[60%] sm:max-w-xs">
+              <div className={`pointer-events-auto border px-3 py-1.5 sm:px-3.5 sm:py-2 backdrop-blur-md ${hudSurface}`}>
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                  <Compass className="w-3.5 h-3.5 text-accent shrink-0" />
+                  <span className="text-[10px] uppercase tracking-widecaps text-accent font-medium truncate">
+                    {focusOverride?.isAtelier
+                      ? '06 · Private Atelier'
+                      : `${activeZone.index} · ${activeZone.label}`}
+                  </span>
+                  {!focusOverride?.isAtelier && (
+                    <span className={`hidden sm:inline text-[10px] tabular-nums ${hudMuted}`}>
+                      ({scrollPercent}%)
+                    </span>
+                  )}
+                </div>
+                <p className={`hidden sm:block text-xs mt-0.5 truncate ${hudMuted}`}>
+                  {focusOverride ? `Inspecting · ${focusOverride.label}` : activeZone.subtitle}
+                </p>
               </div>
-              <p className={`text-xs mt-0.5 ${hudMuted}`}>
-                {focusOverride ? `Inspecting · ${focusOverride.label}` : activeZone.subtitle}
-              </p>
+
+              {publishedHero && activeZone.id === 'entrance' && !focusOverride && (
+                <div
+                  className={`pointer-events-auto hidden sm:inline-flex items-center gap-1.5 border px-3 py-1.5 backdrop-blur-md text-[10px] uppercase tracking-editorial ${hudSurface}`}
+                >
+                  <Sparkles className="w-3 h-3 text-accent" />
+                  <span>3D Hero · {publishedHero.title}</span>
+                </div>
+              )}
+
+              {focusOverride && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedProduct(null);
+                    clearFocus();
+                  }}
+                  className="pointer-events-auto inline-flex items-center gap-1.5 bg-ink text-canvas px-3 py-1.5 text-[10px] uppercase tracking-editorial hover:bg-ink/85 transition-colors self-start"
+                >
+                  <X className="w-3 h-3" />
+                  Return to Walkthrough
+                </button>
+              )}
             </div>
 
-            {publishedHero && activeZone.id === 'entrance' && (
-              <div
-                className={`pointer-events-auto inline-flex items-center gap-1.5 border px-3 py-1.5 backdrop-blur-md text-[10px] uppercase tracking-editorial ${hudSurface}`}
-              >
-                <Sparkles className="w-3 h-3 text-accent" />
-                <span>3D Hero · {publishedHero.title}</span>
-              </div>
-            )}
-
-            {focusOverride && (
+            {/* Top-Right View & Motion Controls */}
+            <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+              {!reducedMotion && (
+                <button
+                  type="button"
+                  onClick={() => setPaused((p) => !p)}
+                  aria-label={paused ? 'Resume subtle motion' : 'Pause subtle motion'}
+                  className={`inline-flex items-center gap-1.5 border px-2 sm:px-2.5 py-1.5 text-[10px] uppercase tracking-editorial backdrop-blur-md transition-colors hover:border-ink ${hudSurface}`}
+                >
+                  {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+                  <span className="hidden sm:inline">{paused ? 'Resume' : 'Pause'}</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => {
-                  setFocusOverride(null);
-                  setActiveCollection(null);
-                }}
-                className="pointer-events-auto inline-flex items-center gap-1.5 bg-ink text-canvas px-3 py-1.5 text-[10px] uppercase tracking-editorial hover:bg-ink/85 transition-colors self-start"
+                onClick={() => jumpToWaypoint(BOUTIQUE_WAYPOINTS[0])}
+                aria-label="Return to boutique entrance"
+                className={`inline-flex items-center justify-center border p-1.5 backdrop-blur-md transition-colors hover:border-ink ${hudSurface}`}
               >
-                <X className="w-3 h-3" />
-                Return to Walkthrough
+                <RotateCcw className="w-3.5 h-3.5" />
               </button>
-            )}
+              <button
+                type="button"
+                onClick={onSwitchToEditorialMode}
+                className={`inline-flex items-center gap-1.5 border px-2.5 sm:px-3 py-1.5 text-[10px] uppercase tracking-editorial backdrop-blur-md transition-colors hover:border-ink ${hudSurface}`}
+              >
+                <Eye className="w-3 h-3" />
+                <span className="sm:hidden">2D</span>
+                <span className="hidden sm:inline">2D Editorial</span>
+              </button>
+            </div>
           </div>
 
           {/* =============================================================== */}
-          {/* TOP-RIGHT ACCESSIBLE VIEW & MOTION CONTROLS                     */}
-          {/* =============================================================== */}
-          <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-10 flex items-center gap-1.5">
-            {!reducedMotion && (
-              <button
-                type="button"
-                onClick={() => setPaused((p) => !p)}
-                className={`inline-flex items-center gap-1.5 border px-2.5 py-1.5 text-[10px] uppercase tracking-editorial backdrop-blur-md transition-colors hover:border-ink ${hudSurface}`}
-              >
-                {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
-                <span className="hidden sm:inline">{paused ? 'Resume' : 'Pause'}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => jumpToWaypoint(BOUTIQUE_WAYPOINTS[0])}
-              aria-label="Return to boutique entrance"
-              className={`inline-flex items-center justify-center border p-1.5 backdrop-blur-md transition-colors hover:border-ink ${hudSurface}`}
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={onSwitchToEditorialMode}
-              className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-[10px] uppercase tracking-editorial backdrop-blur-md transition-colors hover:border-ink ${hudSurface}`}
-            >
-              <Eye className="w-3 h-3" />
-              <span>2D Editorial</span>
-            </button>
-          </div>
-
-          {/* =============================================================== */}
-          {/* CONTEXTUAL ZONE EDITORIAL OVERLAY (Tasteful & Non-Intrusive)    */}
+          {/* CONTEXTUAL SPACE EDITORIAL OVERLAY                              */}
           {/* =============================================================== */}
           <div className="pointer-events-none absolute inset-x-4 sm:inset-x-6 bottom-20 sm:bottom-24 z-10 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-            {/* Zone 1: Entrance Campaign Typography */}
+            {/* Space 01: Grand Entrance Campaign Typography */}
             {activeZone.id === 'entrance' && !focusOverride && (
               <div
                 className={`pointer-events-auto max-w-md border p-5 sm:p-6 backdrop-blur-md space-y-3 ${hudSurface}`}
@@ -961,7 +1455,7 @@ export function VirtualBoutiqueWorld({
               </div>
             )}
 
-            {/* Zone 2: Main Showroom Live Product Rail */}
+            {/* Space 02: Main Flagship Showroom Live Product Rail */}
             {activeZone.id === 'showroom' && !focusOverride && (
               <div
                 className={`pointer-events-auto w-full max-w-2xl border p-4 sm:p-5 backdrop-blur-md space-y-3 ${hudSurface}`}
@@ -983,14 +1477,11 @@ export function VirtualBoutiqueWorld({
 
                 {showroomProducts.length > 0 ? (
                   <div className="flex gap-2 overflow-x-auto pb-1">
-                    {showroomProducts.map((prod, idx) => (
+                    {showroomProducts.map((prod) => (
                       <button
                         key={prod.id}
                         type="button"
-                        onClick={() => {
-                          const slot = showroomSlots[idx];
-                          handleSelectProductIn3D(prod, slot ? slot.pos : [0, 0, -12]);
-                        }}
+                        onClick={() => handleSelectProductIn3D(prod)}
                         className="shrink-0 text-left border border-hairline bg-white/95 text-ink px-3 py-2 hover:border-ink transition-colors min-w-[156px]"
                       >
                         <p className="font-display text-sm truncate">{prod.name}</p>
@@ -1015,15 +1506,77 @@ export function VirtualBoutiqueWorld({
               </div>
             )}
 
-            {/* Zone 3: Collection Pavilions Selector */}
-            {activeZone.id === 'collections' && (
+            {/* Space 03: Virtual Fashion Show & New Arrivals Rotunda Controls */}
+            {activeZone.id === 'new_arrivals' && (!focusOverride || activeShowLook) && (
+              <div
+                className={`pointer-events-auto w-full max-w-2xl border p-4 sm:p-5 backdrop-blur-md space-y-3 ${hudSurface}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-widecaps text-accent">
+                      Virtual Fashion Exhibition · New Arrivals Rotunda
+                    </p>
+                    <h2 className="font-display text-2xl leading-tight">
+                      {activeShowLook ? activeShowLook.title : 'Seasonal Silhouette Showcase'}
+                    </h2>
+                  </div>
+                  {activeShowLook && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectFashionLook(activeShowLook, !showDetailAngle)}
+                      className="inline-flex items-center gap-1.5 border border-hairline bg-white/90 text-ink px-3 py-1.5 text-[10px] uppercase tracking-editorial hover:border-ink transition-colors"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      {showDetailAngle ? 'Full Silhouette' : 'Fabric Close-Up'}
+                    </button>
+                  )}
+                </div>
+
+                {activeShowLook && (
+                  <p className={`text-xs ${hudMuted}`}>{activeShowLook.fabricNote}</p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {VIRTUAL_FASHION_SHOW_LOOKS.map((look) => {
+                    const active = activeShowLook?.id === look.id;
+                    return (
+                      <button
+                        key={look.id}
+                        type="button"
+                        onClick={() => handleSelectFashionLook(look, false)}
+                        className={`px-3 py-1.5 text-[10px] uppercase tracking-editorial border ${
+                          active
+                            ? 'bg-[#141413] text-[#F7F5F0] border-[#141413]'
+                            : 'bg-white/95 text-[#141413] border-hairline hover:border-ink'
+                        }`}
+                      >
+                        {look.index} · {look.title.split(' ')[0]}
+                      </button>
+                    );
+                  })}
+                  {rotundaNewArrivals.slice(0, 2).map((prod) => (
+                    <button
+                      key={`arr-${prod.id}`}
+                      type="button"
+                      onClick={() => handleSelectProductIn3D(prod)}
+                      className="px-3 py-1.5 text-[10px] uppercase tracking-editorial border border-accent/40 bg-linen/90 text-ink hover:border-ink transition-colors"
+                    >
+                      Shop: {prod.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Space 04: Dynamic Collection Pavilions Selector */}
+            {activeZone.id === 'collections' && !focusOverride?.isAtelier && (
               <div
                 className={`pointer-events-auto w-full max-w-2xl border p-4 sm:p-5 backdrop-blur-md space-y-3 ${hudSurface}`}
               >
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-[10px] uppercase tracking-widecaps text-accent">
-                      Collection Pavilions
+                      Collection Galleries
                     </p>
                     <h2 className="font-display text-2xl leading-tight">
                       {activeCollection ? activeCollection.name : 'Explore Curated Collections'}
@@ -1034,7 +1587,7 @@ export function VirtualBoutiqueWorld({
                       to={`/shop?collection=${encodeURIComponent(activeCollection.slug)}`}
                       className="btn-primary py-2 px-4 shrink-0"
                     >
-                      Shop Wing
+                      Shop Pavilion
                       <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                   )}
@@ -1048,7 +1601,7 @@ export function VirtualBoutiqueWorld({
                   <div className="flex flex-wrap gap-2">
                     {orderedCollections.slice(0, 6).map((col, idx) => {
                       const isLeft = idx % 2 === 0;
-                      const zPos = [-22.2, -22.2, -26.2, -26.2, -29.4, -29.4][idx] ?? -25;
+                      const zPos = [-39.6, -39.6, -45.2, -45.2, -50.6, -50.6][idx] ?? -45.2;
                       const isSelected = activeCollection?.id === col.id;
                       return (
                         <button
@@ -1057,8 +1610,8 @@ export function VirtualBoutiqueWorld({
                           onClick={() =>
                             handleSelectCollectionIn3D(
                               col,
-                              [isLeft ? -0.4 : 0.4, 1.56, zPos + 1.8],
-                              [isLeft ? -3.8 : 3.8, 1.45, zPos]
+                              [isLeft ? -0.95 : 0.95, 1.72, zPos + 2.35],
+                              [isLeft ? -5.2 : 5.2, 1.48, zPos]
                             )
                           }
                           className={`px-3 py-1.5 text-[11px] uppercase tracking-editorial border transition-colors ${
@@ -1075,7 +1628,7 @@ export function VirtualBoutiqueWorld({
                 ) : (
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className={`text-xs ${hudMuted}`}>
-                      Collection alcoves adapt automatically when you create collections in the Admin Dashboard.
+                      Collection pavilions adapt automatically when you publish collections in the Admin Dashboard.
                     </p>
                     <Link to="/admin/categories" className="text-[11px] uppercase tracking-editorial underline">
                       Configure Collections
@@ -1085,7 +1638,7 @@ export function VirtualBoutiqueWorld({
               </div>
             )}
 
-            {/* Zone 4: Brand Story, Lookbook & Private Dispatch */}
+            {/* Space 05: Editorial Campaign Apse & Maison Salon */}
             {activeZone.id === 'editorial' && !focusOverride && (
               <div
                 className={`pointer-events-auto w-full max-w-xl border p-5 sm:p-6 backdrop-blur-md space-y-3 ${hudSurface}`}
@@ -1100,7 +1653,7 @@ export function VirtualBoutiqueWorld({
                   </p>
                 ) : (
                   <p className={`text-xs leading-relaxed ${hudMuted}`}>
-                    Edit your brand story, fashion campaign photography, and lookbook gallery in the
+                    Configure your brand story, campaign photography, and lookbook gallery in the
                     Admin 3D World Manager.
                   </p>
                 )}
@@ -1136,40 +1689,40 @@ export function VirtualBoutiqueWorld({
               </div>
             )}
 
-            {/* Scroll Cue on Entrance */}
+            {/* Scroll & Keyboard Cue on Entrance */}
             {activeZone.id === 'entrance' && !focusOverride && (
               <div
                 className={`hidden lg:flex items-center gap-2.5 border px-4 py-2.5 backdrop-blur-md text-[10px] uppercase tracking-widecaps ${hudSurface}`}
               >
                 <ArrowDown className="w-3.5 h-3.5 text-accent animate-bounce" />
-                <span>Scroll to walk through the flagship boutique</span>
+                <span>Scroll or press 1–5 to explore the flagship</span>
               </div>
             )}
           </div>
 
           {/* =============================================================== */}
-          {/* BOTTOM ARCHITECTURAL WAYPOINT NAVIGATION BAR                    */}
+          {/* BOTTOM ARCHITECTURAL WAYPOINT NAVIGATION BAR (ALL 5 SPACES)     */}
           {/* =============================================================== */}
           <nav
             aria-label="3D Boutique Zones"
-            className="absolute inset-x-0 bottom-0 z-10 px-4 sm:px-6 pb-4 pt-3 flex items-center justify-center"
+            className="absolute inset-x-0 bottom-0 z-10 px-3 sm:px-6 pb-4 pt-3 flex items-center justify-center"
           >
             <div
-              className={`inline-flex items-center gap-1 border p-1 backdrop-blur-md shadow-sm ${hudSurface}`}
+              className={`inline-flex items-center gap-1 border p-1 backdrop-blur-md shadow-sm overflow-x-auto max-w-full ${hudSurface}`}
             >
               {BOUTIQUE_WAYPOINTS.map((wp) => {
-                const isActive = activeZone.id === wp.id && !focusOverride;
+                const isActive = activeZone.id === wp.id && !focusOverride?.isAtelier;
                 return (
                   <button
                     key={wp.id}
                     type="button"
                     onClick={() => jumpToWaypoint(wp)}
-                    className={`px-3 sm:px-4 py-1.5 text-[10px] uppercase tracking-editorial transition-colors ${
+                    className={`shrink-0 px-2.5 sm:px-4 py-1.5 text-[10px] uppercase tracking-editorial ${
                       isActive
-                        ? 'bg-ink text-canvas'
+                        ? 'bg-[#141413] text-[#F7F5F0]'
                         : atmosphere.isDarkTheme
-                        ? 'text-canvas/80 hover:text-canvas hover:bg-canvas/10'
-                        : 'text-ink/80 hover:text-ink hover:bg-linen'
+                        ? 'text-canvas/85 hover:text-canvas hover:bg-canvas/10'
+                        : 'text-ink/85 hover:text-ink hover:bg-linen'
                     }`}
                   >
                     <span className="opacity-60 mr-1 hidden sm:inline">{wp.index}</span>
@@ -1182,16 +1735,16 @@ export function VirtualBoutiqueWorld({
         </div>
       </div>
 
-      {/* Dedicated 3D / Photography Product Exploration Drawer */}
+      {/* Synchronized Private Atelier Product Presentation Drawer (Live Stock, Variants, COD) */}
       <ProductInspectionDrawer
         product={selectedProduct}
         currencySymbol={currencySymbol}
         relatedProducts={relatedToSelected}
         onClose={() => {
           setSelectedProduct(null);
-          setFocusOverride(null);
+          clearFocus();
         }}
-        onSelectRelated={(rel) => setSelectedProduct(rel)}
+        onSelectRelated={(rel) => handleSelectProductIn3D(rel)}
       />
     </>
   );

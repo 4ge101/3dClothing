@@ -55,11 +55,12 @@ describe('Connected 3D World Navigation, Upload Validation, and AI Studio Guards
     expect(clampProgress(Number.NaN)).toBe(0);
   });
 
-  it('maps scroll progress accurately to all 4 connected boutique zones', () => {
-    expect(BOUTIQUE_WAYPOINTS).toHaveLength(4);
+  it('maps scroll progress accurately to all 5 connected boutique spaces', () => {
+    expect(BOUTIQUE_WAYPOINTS).toHaveLength(5);
     expect(getActiveZoneForProgress(0.0).id).toBe('entrance');
-    expect(getActiveZoneForProgress(0.34).id).toBe('showroom');
-    expect(getActiveZoneForProgress(0.68).id).toBe('collections');
+    expect(getActiveZoneForProgress(0.26).id).toBe('showroom');
+    expect(getActiveZoneForProgress(0.52).id).toBe('new_arrivals');
+    expect(getActiveZoneForProgress(0.76).id).toBe('collections');
     expect(getActiveZoneForProgress(1.0).id).toBe('editorial');
   });
 

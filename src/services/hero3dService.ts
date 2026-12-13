@@ -92,6 +92,8 @@ export interface StartAiHeroInput {
     topology?: 'triangle' | 'quad';
     target_polycount?: number;
     enable_pbr?: boolean;
+    remove_background?: boolean;
+    subject_mode?: 'full_body' | 'garment_only';
     texture_quality?: 'standard' | 'detailed';
   };
 }
